@@ -33,6 +33,9 @@ DEBUG = os.environ.get('DJANGO_DEBUG', 'False') == 'True'
 
 ALLOWED_HOSTS = []
 
+# De browser stuurt via de Vite-proxy Origin localhost:5173 mee; zonder dit weigert Django elke POST.
+CSRF_TRUSTED_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173']
+
 
 # Application definition
 
