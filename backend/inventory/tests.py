@@ -183,7 +183,7 @@ class ProductDetailTests(TestCase):
                 self.assertEqual(response.json(), {
                     'id': self.product.pk, 'sku': 'HS-01', 'name': 'Stereoheadset', 'category': 'headset',
                     'is_active': True, 'description': 'Met microfoon', 'compatibility': 'PC, PS5',
-                    'price': '49.95', 'available': 11,
+                    'price': '49.95', 'min_stock': 0, 'available': 11,
                     'stock': [
                         {'location_code': 'A-01', 'on_hand': 10, 'reserved': 3, 'available': 7},
                         {'location_code': 'B-02', 'on_hand': 5, 'reserved': 1, 'available': 4},
@@ -325,3 +325,148 @@ class StockServiceTests(TestCase):
         for quantity in (0, -1):
             with self.subTest(quantity=quantity), self.assertRaises(ValueError):
                 StockService.release_stock([StockAllocationItem(stock=stock_a1, quantity=quantity)])
+
+
+class ProductManagementTests(TestCase):
+    list_url = '/api/products/'
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.product = Product.objects.create(
+            sku='HS-01', name='Stereoheadset', category=Product.Category.HEADSET,
+            description='Met microfoon', compatibility='PC, PS5', price='49.95', min_stock=2,
+        )
+        cls.detail_url = f'/api/products/{cls.product.pk}/'
+
+    def login_with_role(self, role):
+        user = get_user_model().objects.create_user(username=f'user-{role}')
+        user.groups.add(Group.objects.get(name=role))
+        self.client.force_login(user)
+
+    def test_admin_can_create_product(self):
+        self.login_with_role(ADMIN)
+        response = self.client.post(
+            self.list_url,
+            data={
+                'sku': '  KB-01  ',
+                'name': 'Mechanisch toetsenbord',
+                'category': Product.Category.KEYBOARD,
+                'description': 'RGB backlight',
+                'compatibility': 'PC',
+                'price': '89.95',
+                'min_stock': 5,
+            },
+            content_type='application/json',
+        )
+
+        self.assertEqual(response.status_code, 201)
+        data = response.json()
+        self.assertEqual(data['sku'], 'KB-01')
+        self.assertEqual(data['name'], 'Mechanisch toetsenbord')
+        self.assertEqual(data['price'], '89.95')
+        self.assertEqual(data['min_stock'], 5)
+        self.assertEqual(data['available'], 0)
+        self.assertEqual(data['stock'], [])
+        self.assertTrue(Product.objects.filter(sku='KB-01').exists())
+
+    def test_duplicate_sku_returns_clear_error(self):
+        self.login_with_role(ADMIN)
+        for sku in ('HS-01', 'hs-01'):
+            with self.subTest(sku=sku):
+                response = self.client.post(
+                    self.list_url,
+                    data={
+                        'sku': sku,
+                        'name': 'Dubbele headset',
+                        'category': Product.Category.HEADSET,
+                        'price': '39.95',
+                    },
+                    content_type='application/json',
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json()['sku'], ['Er bestaat al een product met deze SKU.'])
+
+        other = Product.objects.create(
+            sku='MS-01', name='Gamingmuis', category=Product.Category.MOUSE, price='29.95',
+        )
+        # Eigen SKU behouden mag wel; SKU van ander product overnemen mag niet.
+        ok_response = self.client.patch(
+            f'/api/products/{other.pk}/',
+            data={'sku': 'MS-01', 'name': 'Pro Gamingmuis'},
+            content_type='application/json',
+        )
+        self.assertEqual(ok_response.status_code, 200)
+
+        conflict_response = self.client.patch(
+            f'/api/products/{other.pk}/',
+            data={'sku': 'hs-01'},
+            content_type='application/json',
+        )
+        self.assertEqual(conflict_response.status_code, 400)
+        self.assertEqual(conflict_response.json()['sku'], ['Er bestaat al een product met deze SKU.'])
+
+    def test_admin_can_update_and_deactivate_product(self):
+        self.login_with_role(ADMIN)
+        response = self.client.patch(
+            self.detail_url,
+            data={'name': 'Pro Headset', 'price': '59.95', 'min_stock': 4, 'is_active': False},
+            content_type='application/json',
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.name, 'Pro Headset')
+        self.assertEqual(str(self.product.price), '59.95')
+        self.assertEqual(self.product.min_stock, 4)
+        self.assertFalse(self.product.is_active)
+
+        filtered = self.client.get(self.list_url, {'active': 'false'})
+        self.assertEqual([item['sku'] for item in filtered.json()], ['HS-01'])
+
+    def test_admin_can_delete_product_without_stock_or_history(self):
+        self.login_with_role(ADMIN)
+        response = self.client.delete(self.detail_url)
+
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(Product.objects.filter(pk=self.product.pk).exists())
+
+    def test_delete_deactivates_product_with_stock_and_blocks_reservations(self):
+        location = Location.objects.create(code='A-01')
+        Stock.objects.create(product=self.product, location=location, on_hand=5, reserved=0)
+        self.login_with_role(ADMIN)
+
+        response = self.client.delete(self.detail_url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.json()['is_active'])
+        self.assertIn('gedeactiveerd', response.json()['detail'])
+        self.product.refresh_from_db()
+        self.assertFalse(self.product.is_active)
+
+        with self.assertRaises(StockError):
+            StockService.reserve_stock(self.product, 1)
+
+    def test_employee_and_anonymous_cannot_manage_products(self):
+        payload = {
+            'sku': 'CT-01', 'name': 'Controller', 'category': Product.Category.CONTROLLER, 'price': '59.95',
+        }
+        for role in (None, EMPLOYEE):
+            with self.subTest(role=role):
+                self.client.logout()
+                if role is not None:
+                    self.login_with_role(role)
+                self.assertEqual(
+                    self.client.post(self.list_url, data=payload, content_type='application/json').status_code,
+                    403,
+                )
+                self.assertEqual(
+                    self.client.patch(
+                        self.detail_url, data={'name': 'Gewijzigd'}, content_type='application/json',
+                    ).status_code,
+                    403,
+                )
+                self.assertEqual(self.client.delete(self.detail_url).status_code, 403)
+
+        self.assertFalse(Product.objects.filter(sku='CT-01').exists())
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.name, 'Stereoheadset')
