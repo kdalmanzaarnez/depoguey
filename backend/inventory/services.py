@@ -1,0 +1,111 @@
+from collections import defaultdict
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from django.db import transaction
+
+from .models import Product, Stock
+
+
+class StockError(Exception):
+    """Basisfout voor voorraadregels."""
+
+
+class InsufficientStockError(StockError):
+    """Er is onvoldoende beschikbare of gereserveerde voorraad."""
+
+
+@dataclass(frozen=True)
+class StockAllocationItem:
+    """Eén voorraadtoewijzing op een specifiek magazijnvak."""
+
+    stock: Stock
+    quantity: int
+
+
+def _validate_positive_quantity(quantity: int) -> None:
+    if quantity <= 0:
+        raise ValueError('Aantal moet groter dan 0 zijn.')
+
+
+class StockService:
+    """Beheert alle voorraadmutaties binnen transacties en rijvergrendelingen."""
+
+    @staticmethod
+    @transaction.atomic
+    def reserve_stock(product: Product, quantity: int) -> list[StockAllocationItem]:
+        """Reserveert voorraad voor één product over vakken op volgorde van vakcode."""
+        _validate_positive_quantity(quantity)
+        if not product.is_active:
+            raise StockError(f'Product {product.sku} is inactief en kan niet worden gereserveerd.')
+
+        # Vergrendel voorraadrijen altijd op primaire sleutel tegen deadlocks,
+        # en sorteer daarna in Python op vakcode voor de toewijzingsvolgorde.
+        stock_rows = list(
+            Stock.objects.select_for_update(of=('self',))
+            .select_related('location')
+            .filter(product=product)
+            .order_by('pk')
+        )
+        stock_rows.sort(key=lambda row: row.location.code)
+
+        remaining = quantity
+        allocations: list[StockAllocationItem] = []
+
+        for stock in stock_rows:
+            if remaining == 0:
+                break
+            take = min(stock.available, remaining)
+            if take == 0:
+                continue
+            allocations.append(StockAllocationItem(stock=stock, quantity=take))
+            remaining -= take
+
+        if remaining > 0:
+            available = quantity - remaining
+            raise InsufficientStockError(
+                f'Onvoldoende voorraad voor {product.sku}: gevraagd {quantity}, beschikbaar {available}.'
+            )
+
+        for item in allocations:
+            item.stock.reserved += item.quantity
+            item.stock.save(update_fields=['reserved'])
+
+        return allocations
+
+    @staticmethod
+    @transaction.atomic
+    def release_stock(allocations: Sequence[StockAllocationItem]) -> None:
+        """Geeft gereserveerde voorraad weer vrij op de oorspronkelijke magazijnvakken."""
+        if not allocations:
+            return
+
+        release_per_stock: dict[int, int] = defaultdict(int)
+        for item in allocations:
+            _validate_positive_quantity(item.quantity)
+            release_per_stock[item.stock.pk] += item.quantity
+
+        stock_ids = sorted(release_per_stock)
+        locked_rows = {
+            stock.pk: stock
+            for stock in Stock.objects.select_for_update()
+            .filter(pk__in=stock_ids)
+            .order_by('pk')
+        }
+
+        if len(locked_rows) != len(stock_ids):
+            raise StockError('Een of meer voorraadrijen bestaan niet meer.')
+
+        for stock_id in stock_ids:
+            stock = locked_rows[stock_id]
+            quantity = release_per_stock[stock_id]
+            if stock.reserved < quantity:
+                raise InsufficientStockError(
+                    f'Kan niet meer vrijgeven dan gereserveerd op voorraadrij {stock_id}: '
+                    f'gevraagd {quantity}, gereserveerd {stock.reserved}.'
+                )
+
+        for stock_id in stock_ids:
+            stock = locked_rows[stock_id]
+            stock.reserved -= release_per_stock[stock_id]
+            stock.save(update_fields=['reserved'])
