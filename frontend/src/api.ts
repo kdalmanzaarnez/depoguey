@@ -12,10 +12,14 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
+export async function api<T>(
+  path: string,
+  options: { method?: string; body?: unknown; signal?: AbortSignal } = {},
+): Promise<T> {
   const method = options.method ?? 'GET'
   const response = await fetch(`/api${path}`, {
     method,
+    signal: options.signal,
     headers: {
       'Content-Type': 'application/json',
       ...(method !== 'GET' && { 'X-CSRFToken': decodeURIComponent(csrfToken()) }),
