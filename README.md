@@ -1,8 +1,8 @@
 # PixelDepot WMS
 
-Warehouse Management System voor PixelDepot, een fictieve verkoper van gamingaccessoires. Gemaakt door team DepoGuey: Daniel, Mahi en Kien.
+Warehouse Management System voor PixelDepot, een fictieve verkoper van gamingaccessoires. Team DepoGuey bestaat uit Daniel en Kien.
 
-Het projectplan staat in [docs/projectplan/projectplan.md](docs/projectplan/projectplan.md).
+[Projectplan PixelDepot WMS (pdf)](docs/PixelDepot-WMS-Projectplan.pdf)
 
 ## Stack
 
