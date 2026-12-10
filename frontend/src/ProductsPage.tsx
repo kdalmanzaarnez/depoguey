@@ -1,0 +1,197 @@
+import { useEffect, useState } from 'react'
+import { Link as RouterLink, useSearchParams } from 'react-router'
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  Center,
+  Field,
+  Flex,
+  Heading,
+  Input,
+  Link,
+  NativeSelect,
+  Spinner,
+  Stack,
+  Table,
+  Text,
+} from '@chakra-ui/react'
+import { api } from './api'
+import { CATEGORIES, CATEGORY_LABELS, type ProductListItem } from './products'
+
+export default function ProductsPage() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const search = searchParams.get('search') ?? ''
+  const category = searchParams.get('category') ?? ''
+  const active = searchParams.get('active') ?? ''
+
+  const [result, setResult] = useState<{
+    query: string
+    products: ProductListItem[]
+    error: string
+  } | null>(null)
+
+  const query = new URLSearchParams()
+  if (search.trim()) query.set('search', search.trim())
+  if (category) query.set('category', category)
+  if (active) query.set('active', active)
+  const queryString = query.toString()
+
+  function updateFilter(key: string, value: string) {
+    const next = new URLSearchParams(searchParams)
+    if (value) {
+      next.set(key, value)
+    } else {
+      next.delete(key)
+    }
+    setSearchParams(next, { replace: true })
+  }
+
+  function clearFilters() {
+    setSearchParams({}, { replace: true })
+  }
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const suffix = queryString ? `?${queryString}` : ''
+
+    api<ProductListItem[]>(`/products/${suffix}`, { signal: controller.signal })
+      .then((products) => {
+        setResult({ query: queryString, products, error: '' })
+      })
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return
+        setResult({
+          query: queryString,
+          products: [],
+          error: err instanceof Error ? err.message : 'Kon producten niet laden.',
+        })
+      })
+
+    return () => controller.abort()
+  }, [queryString])
+
+  const loading = result?.query !== queryString
+  const products = loading ? [] : result.products
+  const error = loading ? '' : result.error
+  const hasFilters = Boolean(search || category || active)
+
+  return (
+    <Stack gap="6">
+      <Heading size="xl">Producten</Heading>
+
+      <Card.Root>
+        <Card.Body>
+          <Flex gap="4" direction={{ base: 'column', md: 'row' }} align={{ md: 'flex-end' }}>
+            <Field.Root flex="2">
+              <Field.Label>Zoeken</Field.Label>
+              <Input
+                placeholder="Zoek op productnaam of SKU..."
+                value={search}
+                onChange={(e) => updateFilter('search', e.target.value)}
+              />
+            </Field.Root>
+
+            <Field.Root flex="1">
+              <Field.Label>Categorie</Field.Label>
+              <NativeSelect.Root>
+                <NativeSelect.Field
+                  value={category}
+                  onChange={(e) => updateFilter('category', e.target.value)}
+                >
+                  <option value="">Alle categorieën</option>
+                  {CATEGORIES.map((item) => (
+                    <option key={item.value} value={item.value}>
+                      {item.label}
+                    </option>
+                  ))}
+                </NativeSelect.Field>
+                <NativeSelect.Indicator />
+              </NativeSelect.Root>
+            </Field.Root>
+
+            <Field.Root flex="1">
+              <Field.Label>Status</Field.Label>
+              <NativeSelect.Root>
+                <NativeSelect.Field
+                  value={active}
+                  onChange={(e) => updateFilter('active', e.target.value)}
+                >
+                  <option value="">Alle statussen</option>
+                  <option value="true">Actief</option>
+                  <option value="false">Inactief</option>
+                </NativeSelect.Field>
+                <NativeSelect.Indicator />
+              </NativeSelect.Root>
+            </Field.Root>
+
+            {hasFilters && (
+              <Button variant="outline" onClick={clearFilters}>
+                Wis filters
+              </Button>
+            )}
+          </Flex>
+        </Card.Body>
+      </Card.Root>
+
+      {error && (
+        <Alert.Root status="error">
+          <Alert.Indicator />
+          <Alert.Title>{error}</Alert.Title>
+        </Alert.Root>
+      )}
+
+      <Card.Root>
+        <Card.Body p="0">
+          {loading ? (
+            <Center py="12">
+              <Spinner />
+            </Center>
+          ) : products.length === 0 ? (
+            <Center py="12">
+              <Text color="fg.muted">Geen producten gevonden.</Text>
+            </Center>
+          ) : (
+            <Table.ScrollArea>
+              <Table.Root interactive>
+                <Table.Header>
+                  <Table.Row>
+                    <Table.ColumnHeader>SKU</Table.ColumnHeader>
+                    <Table.ColumnHeader>Naam</Table.ColumnHeader>
+                    <Table.ColumnHeader>Categorie</Table.ColumnHeader>
+                    <Table.ColumnHeader textAlign="end">Beschikbaar</Table.ColumnHeader>
+                    <Table.ColumnHeader>Status</Table.ColumnHeader>
+                  </Table.Row>
+                </Table.Header>
+                <Table.Body>
+                  {products.map((product) => (
+                    <Table.Row key={product.id}>
+                      <Table.Cell fontFamily="mono" fontSize="sm">
+                        {product.sku}
+                      </Table.Cell>
+                      <Table.Cell fontWeight="medium">
+                        <Link asChild color="blue.600">
+                          <RouterLink to={`/products/${product.id}`}>{product.name}</RouterLink>
+                        </Link>
+                      </Table.Cell>
+                      <Table.Cell>{CATEGORY_LABELS[product.category] ?? product.category}</Table.Cell>
+                      <Table.Cell textAlign="end" fontWeight="medium">
+                        {product.available}
+                      </Table.Cell>
+                      <Table.Cell>
+                        <Badge colorPalette={product.is_active ? 'green' : 'gray'}>
+                          {product.is_active ? 'Actief' : 'Inactief'}
+                        </Badge>
+                      </Table.Cell>
+                    </Table.Row>
+                  ))}
+                </Table.Body>
+              </Table.Root>
+            </Table.ScrollArea>
+          )}
+        </Card.Body>
+      </Card.Root>
+    </Stack>
+  )
+}

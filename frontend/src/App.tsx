@@ -5,6 +5,8 @@ import { useAuth, type Role } from './auth'
 import Layout from './Layout'
 import LoginPage from './LoginPage'
 import { PAGES } from './pages'
+import ProductDetailPage from './ProductDetailPage'
+import ProductsPage from './ProductsPage'
 
 function RequireRole({ roles, children }: { roles: Role[]; children: ReactNode }) {
   const { user, loading } = useAuth()
@@ -43,7 +45,7 @@ export default function App() {
             </RequireRole>
           }
         >
-          {PAGES.map((page) => (
+          {PAGES.filter((page) => page.path !== '/products').map((page) => (
             <Route
               key={page.path}
               path={page.path}
@@ -55,6 +57,22 @@ export default function App() {
               }
             />
           ))}
+          <Route
+            path="/products"
+            element={
+              <RequireRole roles={['employee', 'admin']}>
+                <ProductsPage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="/products/:id"
+            element={
+              <RequireRole roles={['employee', 'admin']}>
+                <ProductDetailPage />
+              </RequireRole>
+            }
+          />
           <Route path="*" element={<Message title="Niet gevonden" text="Deze pagina bestaat niet." />} />
         </Route>
       </Routes>

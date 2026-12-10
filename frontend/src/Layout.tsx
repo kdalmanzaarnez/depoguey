@@ -14,7 +14,7 @@ export default function Layout() {
           PixelDepot WMS
         </Text>
         {pages.map((page) => (
-          <NavLink key={page.path} to={page.path} end>
+          <NavLink key={page.path} to={page.path} end={page.path === '/'}>
             {({ isActive }) => (
               <Box px="3" py="2" rounded="md" bg={isActive ? 'whiteAlpha.300' : undefined} _hover={{ bg: 'whiteAlpha.200' }}>
                 {page.label}
