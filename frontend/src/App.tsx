@@ -1,12 +1,63 @@
-import { Container, Heading, Text } from '@chakra-ui/react'
+import type { ReactNode } from 'react'
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router'
+import { Center, Heading, Spinner, Stack, Text } from '@chakra-ui/react'
+import { useAuth, type Role } from './auth'
+import Layout from './Layout'
+import LoginPage from './LoginPage'
+import { PAGES } from './pages'
 
-function App() {
+function RequireRole({ roles, children }: { roles: Role[]; children: ReactNode }) {
+  const { user, loading } = useAuth()
+  const location = useLocation()
+
+  if (loading) {
+    return (
+      <Center minH="100vh">
+        <Spinner />
+      </Center>
+    )
+  }
+  if (!user) return <Navigate to="/login" state={{ from: location.pathname }} replace />
+  if (!user.role || !roles.includes(user.role)) return <Message title="Geen toegang" text="Je hebt geen rechten voor deze pagina." />
+  return children
+}
+
+function Message({ title, text }: { title: string; text: string }) {
   return (
-    <Container py="10">
-      <Heading size="2xl">PixelDepot WMS</Heading>
-      <Text color="fg.muted">Frontend draait.</Text>
-    </Container>
+    <Stack gap="2">
+      <Heading size="xl">{title}</Heading>
+      <Text color="fg.muted">{text}</Text>
+    </Stack>
   )
 }
 
-export default App
+export default function App() {
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route
+          element={
+            <RequireRole roles={['employee', 'admin']}>
+              <Layout />
+            </RequireRole>
+          }
+        >
+          {PAGES.map((page) => (
+            <Route
+              key={page.path}
+              path={page.path}
+              element={
+                <RequireRole roles={page.roles}>
+                  {/* shortcut: placeholder per pagina, de echte schermen komen met hun eigen story */}
+                  <Message title={page.label} text="Dit scherm wordt nog gebouwd." />
+                </RequireRole>
+              }
+            />
+          ))}
+          <Route path="*" element={<Message title="Niet gevonden" text="Deze pagina bestaat niet." />} />
+        </Route>
+      </Routes>
+    </BrowserRouter>
+  )
+}
