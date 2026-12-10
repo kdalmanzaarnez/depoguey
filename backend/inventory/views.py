@@ -1,7 +1,7 @@
 from django.db.models import F, Prefetch, Sum
 from rest_framework import status
 from rest_framework.filters import SearchFilter
-from rest_framework.generics import ListCreateAPIView, RetrieveUpdateAPIView
+from rest_framework.generics import ListCreateAPIView, RetrieveUpdateDestroyAPIView
 from rest_framework.permissions import SAFE_METHODS
 from rest_framework.response import Response
 
@@ -14,6 +14,7 @@ from .serializers import (
     ProductListSerializer,
     ProductWriteSerializer,
 )
+from .services import delete_or_deactivate_product
 
 
 class ProductPermissionMixin:
@@ -48,7 +49,7 @@ class ProductListView(ProductPermissionMixin, ListCreateAPIView):
         return Response(ProductDetailSerializer(product).data, status=status.HTTP_201_CREATED)
 
 
-class ProductDetailView(ProductPermissionMixin, RetrieveUpdateAPIView):
+class ProductDetailView(ProductPermissionMixin, RetrieveUpdateDestroyAPIView):
     queryset = Product.objects.prefetch_related(
         Prefetch('stock', queryset=Stock.objects.select_related('location').order_by('location__code')),
     )
@@ -65,3 +66,11 @@ class ProductDetailView(ProductPermissionMixin, RetrieveUpdateAPIView):
         serializer.is_valid(raise_exception=True)
         product = serializer.save()
         return Response(ProductDetailSerializer(product).data)
+
+    def destroy(self, request, *args, **kwargs):
+        product = self.get_object()
+        if delete_or_deactivate_product(product):
+            return Response(status=status.HTTP_204_NO_CONTENT)
+        data = ProductDetailSerializer(product).data
+        data['detail'] = 'Product heeft voorraad of historie en is daarom gedeactiveerd.'
+        return Response(data, status=status.HTTP_200_OK)
