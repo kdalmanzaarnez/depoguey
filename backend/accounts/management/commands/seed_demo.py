@@ -6,6 +6,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from accounts.roles import ADMIN, EMPLOYEE
+from customers.models import Customer
 from inventory.models import Location, Product, Stock
 
 DEMO_USERS = [
@@ -15,7 +16,7 @@ DEMO_USERS = [
 
 
 class Command(BaseCommand):
-    help = 'Zet demogebruikers terug naar hun beginstand en voegt demoproducten met beginvoorraad toe.'
+    help = 'Zet demogebruikers terug naar hun beginstand en voegt demoproducten met beginvoorraad en demoklanten toe.'
 
     @transaction.atomic
     def handle(self, *args, **options):
@@ -63,3 +64,16 @@ class Command(BaseCommand):
             },
         )
         self.stdout.write('Demoproducten gereed.')
+
+        Customer.objects.get_or_create(
+            name='Sanne de Vries',
+            defaults={'type': Customer.Type.CONSUMER, 'email': 'sanne@example.com', 'address': 'Kerkstraat 1, Utrecht'},
+        )
+        Customer.objects.get_or_create(
+            name='GameHub Rotterdam B.V.',
+            defaults={
+                'type': Customer.Type.BUSINESS, 'email': 'inkoop@gamehub.example.com',
+                'phone': '010-1234567', 'address': 'Coolsingel 10, Rotterdam', 'credit_limit': '5000.00',
+            },
+        )
+        self.stdout.write('Demoklanten gereed.')
