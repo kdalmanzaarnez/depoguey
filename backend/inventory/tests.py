@@ -10,6 +10,7 @@ from django.test import TestCase
 from accounts.roles import ADMIN, EMPLOYEE
 
 from .models import Location, Product, Stock
+from .services import InsufficientStockError, StockAllocationItem, StockError, StockService
 
 
 class StockTests(TestCase):
@@ -204,3 +205,123 @@ class ProductDetailTests(TestCase):
         self.assertEqual(self.client.get(self.url).status_code, 403)
         self.client.force_login(get_user_model().objects.create_user(username='zonder-rol'))
         self.assertEqual(self.client.get(self.url).status_code, 403)
+
+
+class StockServiceTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.product = Product.objects.create(
+            sku='HS-01', name='Headset', category=Product.Category.HEADSET, price='49.95',
+        )
+        cls.other_product = Product.objects.create(
+            sku='MS-01', name='Muis', category=Product.Category.MOUSE, price='24.95',
+        )
+        # B-01 bewust eerder aanmaken dan A-01 zodat pk-volgorde en vakvolgorde verschillen.
+        cls.loc_b = Location.objects.create(code='B-01')
+        cls.loc_a1 = Location.objects.create(code='A-01')
+        cls.loc_a2 = Location.objects.create(code='A-02')
+
+    def test_reserve_stock_uses_location_code_order(self):
+        stock_b = Stock.objects.create(product=self.product, location=self.loc_b, on_hand=10, reserved=0)
+        stock_a1 = Stock.objects.create(product=self.product, location=self.loc_a1, on_hand=10, reserved=0)
+
+        allocations = StockService.reserve_stock(self.product, 3)
+
+        self.assertEqual(allocations, [StockAllocationItem(stock=stock_a1, quantity=3)])
+        stock_a1.refresh_from_db()
+        stock_b.refresh_from_db()
+        self.assertEqual((stock_a1.on_hand, stock_a1.reserved, stock_a1.available), (10, 3, 7))
+        self.assertEqual((stock_b.on_hand, stock_b.reserved), (10, 0))
+
+    def test_reserve_stock_splits_across_multiple_locations(self):
+        stock_a1 = Stock.objects.create(product=self.product, location=self.loc_a1, on_hand=4, reserved=1)
+        stock_a2 = Stock.objects.create(product=self.product, location=self.loc_a2, on_hand=5, reserved=0)
+
+        allocations = StockService.reserve_stock(self.product, 6)
+
+        self.assertEqual(
+            allocations,
+            [
+                StockAllocationItem(stock=stock_a1, quantity=3),
+                StockAllocationItem(stock=stock_a2, quantity=3),
+            ],
+        )
+        stock_a1.refresh_from_db()
+        stock_a2.refresh_from_db()
+        self.assertEqual((stock_a1.reserved, stock_a1.available), (4, 0))
+        self.assertEqual((stock_a2.reserved, stock_a2.available), (3, 2))
+
+    def test_reserve_stock_insufficient_leaves_all_rows_unchanged(self):
+        stock_a1 = Stock.objects.create(product=self.product, location=self.loc_a1, on_hand=4, reserved=1)
+        stock_a2 = Stock.objects.create(product=self.product, location=self.loc_a2, on_hand=2, reserved=0)
+
+        with self.assertRaises(InsufficientStockError):
+            StockService.reserve_stock(self.product, 6)
+
+        stock_a1.refresh_from_db()
+        stock_a2.refresh_from_db()
+        self.assertEqual(stock_a1.reserved, 1)
+        self.assertEqual(stock_a2.reserved, 0)
+
+    def test_reserve_stock_rolls_back_earlier_product_in_outer_transaction(self):
+        stock_first = Stock.objects.create(product=self.product, location=self.loc_a1, on_hand=5, reserved=0)
+        Stock.objects.create(product=self.other_product, location=self.loc_a1, on_hand=1, reserved=0)
+
+        with self.assertRaises(InsufficientStockError):
+            with transaction.atomic():
+                StockService.reserve_stock(self.product, 3)
+                StockService.reserve_stock(self.other_product, 2)
+
+        stock_first.refresh_from_db()
+        self.assertEqual(stock_first.reserved, 0)
+
+    def test_reserve_stock_rejects_inactive_product_and_invalid_quantity(self):
+        inactive = Product.objects.create(
+            sku='HS-OLD', name='Oude headset', category=Product.Category.HEADSET, price='39.95', is_active=False,
+        )
+        stock = Stock.objects.create(product=inactive, location=self.loc_a1, on_hand=5, reserved=0)
+
+        with self.assertRaises(StockError):
+            StockService.reserve_stock(inactive, 1)
+        stock.refresh_from_db()
+        self.assertEqual(stock.reserved, 0)
+
+        for quantity in (0, -2):
+            with self.subTest(quantity=quantity), self.assertRaises(ValueError):
+                StockService.reserve_stock(self.product, quantity)
+
+    def test_release_stock_restores_exact_original_locations(self):
+        stock_a1 = Stock.objects.create(product=self.product, location=self.loc_a1, on_hand=4, reserved=1)
+        stock_a2 = Stock.objects.create(product=self.product, location=self.loc_a2, on_hand=5, reserved=0)
+
+        allocations = StockService.reserve_stock(self.product, 6)
+        StockService.release_stock(allocations)
+
+        stock_a1.refresh_from_db()
+        stock_a2.refresh_from_db()
+        # De oorspronkelijke 1 gereserveerde eenheid op A-01 blijft onaangetast.
+        self.assertEqual((stock_a1.on_hand, stock_a1.reserved), (4, 1))
+        self.assertEqual((stock_a2.on_hand, stock_a2.reserved), (5, 0))
+
+    def test_release_stock_rejects_excess_without_partial_changes(self):
+        stock_a1 = Stock.objects.create(product=self.product, location=self.loc_a1, on_hand=10, reserved=3)
+        stock_a2 = Stock.objects.create(product=self.product, location=self.loc_a2, on_hand=5, reserved=1)
+
+        with self.assertRaises(InsufficientStockError):
+            StockService.release_stock([
+                StockAllocationItem(stock=stock_a1, quantity=2),
+                StockAllocationItem(stock=stock_a2, quantity=2),
+            ])
+
+        stock_a1.refresh_from_db()
+        stock_a2.refresh_from_db()
+        self.assertEqual(stock_a1.reserved, 3)
+        self.assertEqual(stock_a2.reserved, 1)
+
+    def test_release_stock_handles_empty_list_and_invalid_quantity(self):
+        StockService.release_stock([])
+        stock_a1 = Stock.objects.create(product=self.product, location=self.loc_a1, on_hand=5, reserved=2)
+
+        for quantity in (0, -1):
+            with self.subTest(quantity=quantity), self.assertRaises(ValueError):
+                StockService.release_stock([StockAllocationItem(stock=stock_a1, quantity=quantity)])
