@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link as RouterLink, useSearchParams } from 'react-router'
+import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router'
 import {
   Alert,
   Badge,
@@ -18,14 +18,25 @@ import {
   Text,
 } from '@chakra-ui/react'
 import { api } from './api'
-import { CATEGORIES, CATEGORY_LABELS, type ProductListItem } from './products'
+import { useAuth } from './auth'
+import ProductForm from './ProductForm'
+import {
+  CATEGORIES,
+  CATEGORY_LABELS,
+  type ProductDetail,
+  type ProductListItem,
+  type ProductPayload,
+} from './products'
 
 export default function ProductsPage() {
+  const { user } = useAuth()
+  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const search = searchParams.get('search') ?? ''
   const category = searchParams.get('category') ?? ''
   const active = searchParams.get('active') ?? ''
 
+  const [showCreateForm, setShowCreateForm] = useState(false)
   const [result, setResult] = useState<{
     query: string
     products: ProductListItem[]
@@ -76,10 +87,33 @@ export default function ProductsPage() {
   const products = loading ? [] : result.products
   const error = loading ? '' : result.error
   const hasFilters = Boolean(search || category || active)
+  const isAdmin = user?.role === 'admin'
+
+  async function handleCreate(payload: ProductPayload) {
+    const created = await api<ProductDetail>('/products/', {
+      method: 'POST',
+      body: payload,
+    })
+    navigate(`/products/${created.id}`)
+  }
 
   return (
     <Stack gap="6">
-      <Heading size="xl">Producten</Heading>
+      <Flex align="center" justify="space-between" gap="4" wrap="wrap">
+        <Heading size="xl">Producten</Heading>
+        {isAdmin && !showCreateForm && (
+          <Button onClick={() => setShowCreateForm(true)}>Nieuw product</Button>
+        )}
+      </Flex>
+
+      {isAdmin && showCreateForm && (
+        <ProductForm
+          title="Nieuw product aanmaken"
+          submitLabel="Product aanmaken"
+          onSubmit={handleCreate}
+          onCancel={() => setShowCreateForm(false)}
+        />
+      )}
 
       <Card.Root>
         <Card.Body>

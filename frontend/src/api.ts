@@ -5,10 +5,34 @@ function csrfToken() {
 
 export class ApiError extends Error {
   status: number
+  fieldErrors: Record<string, string[]>
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, fieldErrors: Record<string, string[]> = {}) {
     super(message)
     this.status = status
+    this.fieldErrors = fieldErrors
+  }
+}
+
+function parseErrorResponse(data: unknown): { message: string; fieldErrors: Record<string, string[]> } {
+  if (!data || typeof data !== 'object') {
+    return { message: 'Er ging iets mis.', fieldErrors: {} }
+  }
+  const record = data as Record<string, unknown>
+  const fieldErrors: Record<string, string[]> = {}
+  for (const [key, value] of Object.entries(record)) {
+    if (key === 'detail') continue
+    if (Array.isArray(value)) {
+      fieldErrors[key] = value.map(String)
+    } else if (typeof value === 'string') {
+      fieldErrors[key] = [value]
+    }
+  }
+  const firstFieldError = Object.values(fieldErrors)[0]?.[0]
+  const detail = typeof record.detail === 'string' ? record.detail : undefined
+  return {
+    message: detail ?? firstFieldError ?? 'Er ging iets mis.',
+    fieldErrors,
   }
 }
 
@@ -28,7 +52,8 @@ export async function api<T>(
   })
   if (!response.ok) {
     const data = await response.json().catch(() => ({}))
-    throw new ApiError(response.status, data.detail ?? 'Er ging iets mis.')
+    const { message, fieldErrors } = parseErrorResponse(data)
+    throw new ApiError(response.status, message, fieldErrors)
   }
   return response.status === 204 ? (undefined as T) : response.json()
 }
