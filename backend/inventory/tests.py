@@ -183,7 +183,7 @@ class ProductDetailTests(TestCase):
                 self.assertEqual(response.json(), {
                     'id': self.product.pk, 'sku': 'HS-01', 'name': 'Stereoheadset', 'category': 'headset',
                     'is_active': True, 'description': 'Met microfoon', 'compatibility': 'PC, PS5',
-                    'price': '49.95', 'available': 11,
+                    'price': '49.95', 'min_stock': 0, 'available': 11,
                     'stock': [
                         {'location_code': 'A-01', 'on_hand': 10, 'reserved': 3, 'available': 7},
                         {'location_code': 'B-02', 'on_hand': 5, 'reserved': 1, 'available': 4},
