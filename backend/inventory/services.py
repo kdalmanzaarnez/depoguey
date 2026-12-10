@@ -1,3 +1,5 @@
+from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from django.db import transaction
@@ -70,3 +72,40 @@ class StockService:
             item.stock.save(update_fields=['reserved'])
 
         return allocations
+
+    @staticmethod
+    @transaction.atomic
+    def release_stock(allocations: Sequence[StockAllocationItem]) -> None:
+        """Geeft gereserveerde voorraad weer vrij op de oorspronkelijke magazijnvakken."""
+        if not allocations:
+            return
+
+        release_per_stock: dict[int, int] = defaultdict(int)
+        for item in allocations:
+            _validate_positive_quantity(item.quantity)
+            release_per_stock[item.stock.pk] += item.quantity
+
+        stock_ids = sorted(release_per_stock)
+        locked_rows = {
+            stock.pk: stock
+            for stock in Stock.objects.select_for_update()
+            .filter(pk__in=stock_ids)
+            .order_by('pk')
+        }
+
+        if len(locked_rows) != len(stock_ids):
+            raise StockError('Een of meer voorraadrijen bestaan niet meer.')
+
+        for stock_id in stock_ids:
+            stock = locked_rows[stock_id]
+            quantity = release_per_stock[stock_id]
+            if stock.reserved < quantity:
+                raise InsufficientStockError(
+                    f'Kan niet meer vrijgeven dan gereserveerd op voorraadrij {stock_id}: '
+                    f'gevraagd {quantity}, gereserveerd {stock.reserved}.'
+                )
+
+        for stock_id in stock_ids:
+            stock = locked_rows[stock_id]
+            stock.reserved -= release_per_stock[stock_id]
+            stock.save(update_fields=['reserved'])
