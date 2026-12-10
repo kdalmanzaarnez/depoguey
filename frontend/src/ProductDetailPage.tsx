@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link as RouterLink, useParams } from 'react-router'
+import { Link as RouterLink, useNavigate, useParams } from 'react-router'
 import {
   Alert,
   Badge,
@@ -20,11 +20,21 @@ import { useAuth } from './auth'
 import ProductForm from './ProductForm'
 import { CATEGORY_LABELS, formatPrice, type ProductDetail, type ProductPayload } from './products'
 
+type Notice = {
+  status: 'success' | 'info' | 'error'
+  text: string
+}
+
+type DeleteProductResponse = (ProductDetail & { detail?: string }) | undefined
+
 export default function ProductDetailPage() {
   const { user } = useAuth()
+  const navigate = useNavigate()
   const { id } = useParams()
   const [editing, setEditing] = useState(false)
-  const [notice, setNotice] = useState('')
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [actionBusy, setActionBusy] = useState(false)
+  const [notice, setNotice] = useState<Notice | null>(null)
   const [result, setResult] = useState<{
     id: string
     product: ProductDetail | null
@@ -68,7 +78,61 @@ export default function ProductDetailPage() {
     })
     setResult({ id, product: updated, error: '' })
     setEditing(false)
-    setNotice('Product bijgewerkt.')
+    setNotice({ status: 'success', text: 'Product bijgewerkt.' })
+  }
+
+  async function handleToggleActive() {
+    if (!id || !product) return
+    setActionBusy(true)
+    setNotice(null)
+    try {
+      const updated = await api<ProductDetail>(`/products/${id}/`, {
+        method: 'PATCH',
+        body: { is_active: !product.is_active },
+      })
+      setResult({ id, product: updated, error: '' })
+      setConfirmDelete(false)
+      setNotice({
+        status: 'success',
+        text: updated.is_active ? 'Product geactiveerd.' : 'Product gedeactiveerd.',
+      })
+    } catch (err: unknown) {
+      setNotice({
+        status: 'error',
+        text: err instanceof Error ? err.message : 'Status wijzigen mislukt.',
+      })
+    } finally {
+      setActionBusy(false)
+    }
+  }
+
+  async function handleDelete() {
+    if (!id) return
+    setActionBusy(true)
+    setNotice(null)
+    try {
+      const response = await api<DeleteProductResponse>(`/products/${id}/`, {
+        method: 'DELETE',
+      })
+      if (!response) {
+        navigate('/products', { replace: true })
+        return
+      }
+      const { detail, ...updatedProduct } = response
+      setResult({ id, product: updatedProduct, error: '' })
+      setConfirmDelete(false)
+      setNotice({
+        status: 'info',
+        text: detail ?? 'Product heeft voorraad of historie en is daarom gedeactiveerd.',
+      })
+    } catch (err: unknown) {
+      setNotice({
+        status: 'error',
+        text: err instanceof Error ? err.message : 'Verwijderen mislukt.',
+      })
+    } finally {
+      setActionBusy(false)
+    }
   }
 
   return (
@@ -96,23 +160,72 @@ export default function ProductDetailPage() {
               </Badge>
             </Flex>
             {isAdmin && !editing && (
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setNotice('')
-                  setEditing(true)
-                }}
-              >
-                Bewerken
-              </Button>
+              <Flex gap="2" wrap="wrap">
+                <Button
+                  variant="outline"
+                  disabled={actionBusy}
+                  onClick={() => {
+                    setNotice(null)
+                    setConfirmDelete(false)
+                    setEditing(true)
+                  }}
+                >
+                  Bewerken
+                </Button>
+                <Button
+                  variant="outline"
+                  loading={actionBusy && !confirmDelete}
+                  disabled={actionBusy}
+                  onClick={handleToggleActive}
+                >
+                  {product.is_active ? 'Deactiveren' : 'Activeren'}
+                </Button>
+                <Button
+                  variant="outline"
+                  colorPalette="red"
+                  disabled={actionBusy}
+                  onClick={() => {
+                    setNotice(null)
+                    setConfirmDelete(true)
+                  }}
+                >
+                  Verwijderen
+                </Button>
+              </Flex>
             )}
           </Flex>
 
           {notice && (
-            <Alert.Root status="success">
+            <Alert.Root status={notice.status}>
               <Alert.Indicator />
-              <Alert.Title>{notice}</Alert.Title>
+              <Alert.Title>{notice.text}</Alert.Title>
             </Alert.Root>
+          )}
+
+          {isAdmin && confirmDelete && !editing && (
+            <Card.Root borderColor="red.300" borderWidth="1px">
+              <Card.Body>
+                <Stack gap="4">
+                  <Text>
+                    Weet je zeker dat je <strong>{product.name}</strong> ({product.sku}) wilt
+                    verwijderen? Producten met voorraad of historie worden automatisch gedeactiveerd
+                    zodat oude gegevens bewaard blijven.
+                  </Text>
+                  <Flex gap="3" justify="flex-end">
+                    <Button
+                      variant="outline"
+                      disabled={actionBusy}
+                      onClick={() => setConfirmDelete(false)}
+                    >
+                      Annuleren
+                    </Button>
+                    <Button colorPalette="red" loading={actionBusy} onClick={handleDelete}>
+                      Ja, verwijderen
+                    </Button>
+                  </Flex>
+                </Stack>
+              </Card.Body>
+            </Card.Root>
           )}
 
           {isAdmin && editing ? (
