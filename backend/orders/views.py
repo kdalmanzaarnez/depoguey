@@ -1,13 +1,16 @@
+from django.db.models import Count, F, Sum
 from rest_framework import serializers, status
 from rest_framework.filters import SearchFilter
 from rest_framework.generics import GenericAPIView, ListCreateAPIView, RetrieveAPIView
 from rest_framework.permissions import SAFE_METHODS
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from accounts.permissions import HasWmsRole, IsAdminRole
+from inventory.models import Product
 from inventory.services import InsufficientStockError, StockError
 
-from .models import Order
+from .models import Order, OrderLine
 from .serializers import (
     OrderCreateSerializer,
     OrderLinesSerializer,
@@ -84,3 +87,46 @@ class OrderStatusView(GenericAPIView):
         serializer = OrderStatusSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         return run_order_action(lambda: OrderService.change_status(order, serializer.validated_data['status']))
+
+
+class DashboardView(APIView):
+    """US-12/13/14: recente orders, het populairste product en meldingen in één verzoek."""
+
+    permission_classes = [HasWmsRole]
+    LIMIT = 5
+
+    def get(self, request):
+        orders = Order.objects.select_related('customer')
+        new_orders = orders.filter(status=Order.Status.NEW)
+
+        # US-13: in hoeveel afzonderlijke orders een product voorkomt; geannuleerde tellen niet mee.
+        popular = (
+            OrderLine.objects.exclude(order__status=Order.Status.CANCELLED)
+            .values('product', sku=F('product__sku'), name=F('product__name'))
+            .annotate(order_count=Count('order', distinct=True))
+            .order_by('-order_count', 'sku')
+            .first()
+        )
+        if popular:
+            popular['id'] = popular.pop('product')
+
+        # Lage voorraad: beschikbaar (fysiek min gereserveerd) op of onder de minimumvoorraad.
+        low_stock = (
+            Product.objects.filter(is_active=True)
+            .annotate(available=Sum(F('stock__on_hand') - F('stock__reserved'), default=0))
+            .filter(available__lte=F('min_stock'))
+            .order_by('available', 'sku')
+        )
+
+        return Response({
+            'recent_orders': OrderListSerializer(orders[:self.LIMIT], many=True).data,
+            'popular_product': popular,
+            'new_orders': {
+                'count': new_orders.count(),
+                'items': OrderListSerializer(new_orders[:self.LIMIT], many=True).data,
+            },
+            'low_stock': {
+                'count': low_stock.count(),
+                'items': list(low_stock.values('id', 'sku', 'name', 'available', 'min_stock')[:self.LIMIT]),
+            },
+        })

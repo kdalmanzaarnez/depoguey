@@ -238,3 +238,63 @@ class ChangeOrderTests(TestCase):
         self.assertEqual(self.patch([{'product': self.headset.pk, 'quantity': 1}]).status_code, 403)
         self.assertEqual(self.set_status('processing').status_code, 403)
         self.assertEqual(self.client.get(self.url).status_code, 200)
+
+
+class DashboardTests(TestCase):
+    """US-12/13/14: het dashboard toont recente orders, het populairste product en meldingen."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from .services import OrderService
+
+        cls.user = get_user_model().objects.create_user(username='medewerker')
+        cls.user.groups.add(Group.objects.get(name=EMPLOYEE))
+        customer = Customer.objects.create(type=Customer.Type.CONSUMER, name='Sanne')
+        cls.headset = Product.objects.create(sku='HS-1', name='Headset', category='headset', price=Decimal('10.00'))
+        cls.mouse = Product.objects.create(sku='MS-1', name='Muis', category='mouse', price=Decimal('5.00'), min_stock=3)
+        cls.empty = Product.objects.create(sku='KB-1', name='Toetsenbord', category='keyboard', price=Decimal('5.00'))
+        a01 = Location.objects.create(code='A-01')
+        Stock.objects.create(product=cls.headset, location=a01, on_hand=20)
+        Stock.objects.create(product=cls.mouse, location=a01, on_hand=10)
+
+        # Voorbeeld uit het plan: twee orders met headsets (3 en 1 stuks), daarnaast vijf muis-orders
+        # waarvan vier geannuleerd. Headset staat in 2 orders, muis telt 1 order.
+        cls.orders = [
+            OrderService.create_order(customer, cls.user, [(cls.headset, 3)]),
+            OrderService.create_order(customer, cls.user, [(cls.headset, 1), (cls.mouse, 1)]),
+        ]
+        for _ in range(4):
+            order = Order.objects.create(customer=customer, created_by=cls.user, status=Order.Status.CANCELLED)
+            OrderLine.objects.create(order=order, product=cls.mouse, quantity=1, unit_price=Decimal('5.00'))
+            cls.orders.append(order)
+
+    def setUp(self):
+        self.client.force_login(self.user)
+
+    def get(self):
+        response = self.client.get('/api/dashboard/')
+        self.assertEqual(response.status_code, 200)
+        return response.json()
+
+    def test_recent_orders_newest_first_max_five(self):
+        recent = self.get()['recent_orders']
+
+        self.assertEqual([order['id'] for order in recent], [order.pk for order in reversed(self.orders)][:5])
+
+    def test_popular_product_ignores_cancelled_orders(self):
+        self.assertEqual(self.get()['popular_product'], {'id': self.headset.pk, 'sku': 'HS-1', 'name': 'Headset', 'order_count': 2})
+
+    def test_alerts_for_new_orders_and_low_stock(self):
+        data = self.get()
+
+        self.assertEqual(data['new_orders']['count'], 2)
+        self.assertEqual({o['id'] for o in data['new_orders']['items']}, {self.orders[0].pk, self.orders[1].pk})
+        # Muis: 10 fysiek, 1 gereserveerd = 9 > 3, dus geen melding. Toetsenbord heeft niets.
+        self.assertEqual([p['sku'] for p in data['low_stock']['items']], ['KB-1'])
+
+        Stock.objects.filter(product=self.mouse).update(on_hand=4)  # 4 - 1 = 3 beschikbaar, gelijk aan minimum
+        self.assertEqual([p['sku'] for p in self.get()['low_stock']['items']], ['KB-1', 'MS-1'])
+
+    def test_requires_login(self):
+        self.client.logout()
+        self.assertEqual(self.client.get('/api/dashboard/').status_code, 403)
