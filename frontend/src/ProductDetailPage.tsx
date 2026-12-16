@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { Link as RouterLink, useParams } from 'react-router'
+import { Link as RouterLink, useNavigate, useParams } from 'react-router'
 import {
   Alert,
   Badge,
+  Button,
   Card,
   Center,
   Flex,
@@ -15,10 +16,25 @@ import {
   Text,
 } from '@chakra-ui/react'
 import { ApiError, api } from './api'
-import { CATEGORY_LABELS, formatPrice, type ProductDetail } from './products'
+import { useAuth } from './auth'
+import ProductForm from './ProductForm'
+import { CATEGORY_LABELS, formatPrice, type ProductDetail, type ProductPayload } from './products'
+
+type Notice = {
+  status: 'success' | 'info' | 'error'
+  text: string
+}
+
+type DeleteProductResponse = (ProductDetail & { detail?: string }) | undefined
 
 export default function ProductDetailPage() {
+  const { user } = useAuth()
+  const navigate = useNavigate()
   const { id } = useParams()
+  const [editing, setEditing] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [actionBusy, setActionBusy] = useState(false)
+  const [notice, setNotice] = useState<Notice | null>(null)
   const [result, setResult] = useState<{
     id: string
     product: ProductDetail | null
@@ -52,6 +68,72 @@ export default function ProductDetailPage() {
   const loading = Boolean(id) && current === null
   const product = current?.product ?? null
   const error = !id ? 'Geen geldig product-ID.' : (current?.error ?? '')
+  const isAdmin = user?.role === 'admin'
+
+  async function handleUpdate(payload: ProductPayload) {
+    if (!id) return
+    const updated = await api<ProductDetail>(`/products/${id}/`, {
+      method: 'PATCH',
+      body: payload,
+    })
+    setResult({ id, product: updated, error: '' })
+    setEditing(false)
+    setNotice({ status: 'success', text: 'Product bijgewerkt.' })
+  }
+
+  async function handleToggleActive() {
+    if (!id || !product) return
+    setActionBusy(true)
+    setNotice(null)
+    try {
+      const updated = await api<ProductDetail>(`/products/${id}/`, {
+        method: 'PATCH',
+        body: { is_active: !product.is_active },
+      })
+      setResult({ id, product: updated, error: '' })
+      setConfirmDelete(false)
+      setNotice({
+        status: 'success',
+        text: updated.is_active ? 'Product geactiveerd.' : 'Product gedeactiveerd.',
+      })
+    } catch (err: unknown) {
+      setNotice({
+        status: 'error',
+        text: err instanceof Error ? err.message : 'Status wijzigen mislukt.',
+      })
+    } finally {
+      setActionBusy(false)
+    }
+  }
+
+  async function handleDelete() {
+    if (!id) return
+    setActionBusy(true)
+    setNotice(null)
+    try {
+      const response = await api<DeleteProductResponse>(`/products/${id}/`, {
+        method: 'DELETE',
+      })
+      if (!response) {
+        navigate('/products', { replace: true })
+        return
+      }
+      const { detail, ...updatedProduct } = response
+      setResult({ id, product: updatedProduct, error: '' })
+      setConfirmDelete(false)
+      setNotice({
+        status: 'info',
+        text: detail ?? 'Product heeft voorraad of historie en is daarom gedeactiveerd.',
+      })
+    } catch (err: unknown) {
+      setNotice({
+        status: 'error',
+        text: err instanceof Error ? err.message : 'Verwijderen mislukt.',
+      })
+    } finally {
+      setActionBusy(false)
+    }
+  }
 
   return (
     <Stack gap="6">
@@ -70,68 +152,154 @@ export default function ProductDetailPage() {
         </Alert.Root>
       ) : (
         <>
-          <Flex align="center" gap="3" wrap="wrap">
-            <Heading size="xl">{product.name}</Heading>
-            <Badge colorPalette={product.is_active ? 'green' : 'gray'}>
-              {product.is_active ? 'Actief' : 'Inactief'}
-            </Badge>
+          <Flex align="center" justify="space-between" gap="3" wrap="wrap">
+            <Flex align="center" gap="3" wrap="wrap">
+              <Heading size="xl">{product.name}</Heading>
+              <Badge colorPalette={product.is_active ? 'green' : 'gray'}>
+                {product.is_active ? 'Actief' : 'Inactief'}
+              </Badge>
+            </Flex>
+            {isAdmin && !editing && (
+              <Flex gap="2" wrap="wrap">
+                <Button
+                  variant="outline"
+                  disabled={actionBusy}
+                  onClick={() => {
+                    setNotice(null)
+                    setConfirmDelete(false)
+                    setEditing(true)
+                  }}
+                >
+                  Bewerken
+                </Button>
+                <Button
+                  variant="outline"
+                  loading={actionBusy && !confirmDelete}
+                  disabled={actionBusy}
+                  onClick={handleToggleActive}
+                >
+                  {product.is_active ? 'Deactiveren' : 'Activeren'}
+                </Button>
+                <Button
+                  variant="outline"
+                  colorPalette="red"
+                  disabled={actionBusy}
+                  onClick={() => {
+                    setNotice(null)
+                    setConfirmDelete(true)
+                  }}
+                >
+                  Verwijderen
+                </Button>
+              </Flex>
+            )}
           </Flex>
 
-          <Card.Root>
-            <Card.Body>
-              <SimpleGrid columns={{ base: 1, sm: 2, md: 4 }} gap="6">
-                <Stack gap="1">
-                  <Text fontSize="xs" color="fg.muted" textTransform="uppercase">
-                    SKU
-                  </Text>
-                  <Text fontFamily="mono" fontWeight="medium">
-                    {product.sku}
-                  </Text>
-                </Stack>
+          {notice && (
+            <Alert.Root status={notice.status}>
+              <Alert.Indicator />
+              <Alert.Title>{notice.text}</Alert.Title>
+            </Alert.Root>
+          )}
 
-                <Stack gap="1">
-                  <Text fontSize="xs" color="fg.muted" textTransform="uppercase">
-                    Categorie
+          {isAdmin && confirmDelete && !editing && (
+            <Card.Root borderColor="red.300" borderWidth="1px">
+              <Card.Body>
+                <Stack gap="4">
+                  <Text>
+                    Weet je zeker dat je <strong>{product.name}</strong> ({product.sku}) wilt
+                    verwijderen? Producten met voorraad of historie worden automatisch gedeactiveerd
+                    zodat oude gegevens bewaard blijven.
                   </Text>
-                  <Text fontWeight="medium">
-                    {CATEGORY_LABELS[product.category] ?? product.category}
-                  </Text>
+                  <Flex gap="3" justify="flex-end">
+                    <Button
+                      variant="outline"
+                      disabled={actionBusy}
+                      onClick={() => setConfirmDelete(false)}
+                    >
+                      Annuleren
+                    </Button>
+                    <Button colorPalette="red" loading={actionBusy} onClick={handleDelete}>
+                      Ja, verwijderen
+                    </Button>
+                  </Flex>
                 </Stack>
+              </Card.Body>
+            </Card.Root>
+          )}
 
-                <Stack gap="1">
-                  <Text fontSize="xs" color="fg.muted" textTransform="uppercase">
-                    Prijs
-                  </Text>
-                  <Text fontWeight="medium">{formatPrice(product.price)}</Text>
-                </Stack>
+          {isAdmin && editing ? (
+            <ProductForm
+              title="Product bewerken"
+              submitLabel="Wijzigingen opslaan"
+              initial={product}
+              onSubmit={handleUpdate}
+              onCancel={() => setEditing(false)}
+            />
+          ) : (
+            <Card.Root>
+              <Card.Body>
+                <SimpleGrid columns={{ base: 1, sm: 2, md: 5 }} gap="6">
+                  <Stack gap="1">
+                    <Text fontSize="xs" color="fg.muted" textTransform="uppercase">
+                      SKU
+                    </Text>
+                    <Text fontFamily="mono" fontWeight="medium">
+                      {product.sku}
+                    </Text>
+                  </Stack>
 
-                <Stack gap="1">
-                  <Text fontSize="xs" color="fg.muted" textTransform="uppercase">
-                    Totaal beschikbaar
-                  </Text>
-                  <Text fontWeight="medium">{product.available} stuks</Text>
-                </Stack>
-              </SimpleGrid>
+                  <Stack gap="1">
+                    <Text fontSize="xs" color="fg.muted" textTransform="uppercase">
+                      Categorie
+                    </Text>
+                    <Text fontWeight="medium">
+                      {CATEGORY_LABELS[product.category] ?? product.category}
+                    </Text>
+                  </Stack>
 
-              <Stack gap="4" mt="6">
-                <Stack gap="1">
-                  <Text fontSize="xs" color="fg.muted" textTransform="uppercase">
-                    Compatibiliteit
-                  </Text>
-                  <Text>{product.compatibility || '–'}</Text>
-                </Stack>
+                  <Stack gap="1">
+                    <Text fontSize="xs" color="fg.muted" textTransform="uppercase">
+                      Prijs
+                    </Text>
+                    <Text fontWeight="medium">{formatPrice(product.price)}</Text>
+                  </Stack>
 
-                <Stack gap="1">
-                  <Text fontSize="xs" color="fg.muted" textTransform="uppercase">
-                    Omschrijving
-                  </Text>
-                  <Text color={product.description ? undefined : 'fg.muted'}>
-                    {product.description || 'Geen omschrijving.'}
-                  </Text>
+                  <Stack gap="1">
+                    <Text fontSize="xs" color="fg.muted" textTransform="uppercase">
+                      Totaal beschikbaar
+                    </Text>
+                    <Text fontWeight="medium">{product.available} stuks</Text>
+                  </Stack>
+
+                  <Stack gap="1">
+                    <Text fontSize="xs" color="fg.muted" textTransform="uppercase">
+                      Minimumvoorraad
+                    </Text>
+                    <Text fontWeight="medium">{product.min_stock} stuks</Text>
+                  </Stack>
+                </SimpleGrid>
+
+                <Stack gap="4" mt="6">
+                  <Stack gap="1">
+                    <Text fontSize="xs" color="fg.muted" textTransform="uppercase">
+                      Compatibiliteit
+                    </Text>
+                    <Text>{product.compatibility || '–'}</Text>
+                  </Stack>
+
+                  <Stack gap="1">
+                    <Text fontSize="xs" color="fg.muted" textTransform="uppercase">
+                      Omschrijving
+                    </Text>
+                    <Text color={product.description ? undefined : 'fg.muted'}>
+                      {product.description || 'Geen omschrijving.'}
+                    </Text>
+                  </Stack>
                 </Stack>
-              </Stack>
-            </Card.Body>
-          </Card.Root>
+              </Card.Body>
+            </Card.Root>
+          )}
 
           <Card.Root>
             <Card.Header>

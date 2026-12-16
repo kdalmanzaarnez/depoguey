@@ -3,6 +3,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from django.db import transaction
+from django.db.models import ProtectedError
 
 from .models import Product, Stock
 
@@ -26,6 +27,22 @@ class StockAllocationItem:
 def _validate_positive_quantity(quantity: int) -> None:
     if quantity <= 0:
         raise ValueError('Aantal moet groter dan 0 zijn.')
+
+
+def delete_or_deactivate_product(product: Product) -> bool:
+    """Verwijdert een product zonder voorraad of historie; deactiveert anders.
+
+    Geeft True terug als het product is verwijderd, en False als het is gedeactiveerd.
+    """
+    try:
+        with transaction.atomic():
+            product.delete()
+        return True
+    except ProtectedError:
+        if product.is_active:
+            product.is_active = False
+            product.save(update_fields=['is_active'])
+        return False
 
 
 class StockService:

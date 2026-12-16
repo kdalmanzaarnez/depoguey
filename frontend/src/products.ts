@@ -20,7 +20,18 @@ export type ProductDetail = ProductListItem & {
   description: string
   compatibility: string
   price: string
+  min_stock: number
   stock: StockRow[]
+}
+
+export type ProductPayload = {
+  sku: string
+  name: string
+  category: ProductCategory
+  description: string
+  compatibility: string
+  price: string
+  min_stock: number
 }
 
 export const CATEGORY_LABELS: Record<ProductCategory, string> = {
