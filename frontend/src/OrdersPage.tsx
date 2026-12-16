@@ -8,7 +8,6 @@ import {
   Center,
   Field,
   Flex,
-  Heading,
   Input,
   Link,
   NativeSelect,
@@ -18,6 +17,8 @@ import {
   Text,
 } from '@chakra-ui/react'
 import { api } from './api'
+import { Plus } from 'lucide-react'
+import { PageHeader } from './ui'
 import { ORDER_STATUSES, formatDate, statusInfo, type OrderListItem } from './orders'
 
 // US-06: orders zoeken op klant of ordernummer en filteren op status.
@@ -64,12 +65,17 @@ export default function OrdersPage() {
 
   return (
     <Stack gap="6">
-      <Flex justify="space-between" align="center" gap="4" wrap="wrap">
-        <Heading size="xl">Orders</Heading>
-        <Button asChild>
-          <RouterLink to="/orders/new">Nieuwe order</RouterLink>
-        </Button>
-      </Flex>
+      <PageHeader
+        title="Orders"
+        subtitle="Zoek op klant of ordernummer en filter op status."
+        actions={
+          <Button asChild size="sm">
+            <RouterLink to="/orders/new">
+              <Plus size={16} /> Nieuwe order
+            </RouterLink>
+          </Button>
+        }
+      />
 
       <Card.Root>
         <Card.Body>
@@ -129,7 +135,7 @@ export default function OrdersPage() {
                   <Table.Row>
                     <Table.ColumnHeader>Ordernummer</Table.ColumnHeader>
                     <Table.ColumnHeader>Klant</Table.ColumnHeader>
-                    <Table.ColumnHeader>Datum</Table.ColumnHeader>
+                    <Table.ColumnHeader hideBelow="md">Datum</Table.ColumnHeader>
                     <Table.ColumnHeader>Status</Table.ColumnHeader>
                   </Table.Row>
                 </Table.Header>
@@ -139,12 +145,12 @@ export default function OrdersPage() {
                     return (
                       <Table.Row key={order.id}>
                         <Table.Cell fontFamily="mono" fontWeight="medium">
-                          <Link asChild color="blue.600">
+                          <Link asChild color="brand.fg">
                             <RouterLink to={`/orders/${order.id}`}>{order.order_number}</RouterLink>
                           </Link>
                         </Table.Cell>
-                        <Table.Cell>{order.customer_name}</Table.Cell>
-                        <Table.Cell>{formatDate(order.created_at)}</Table.Cell>
+                        <Table.Cell whiteSpace="normal">{order.customer_name}</Table.Cell>
+                        <Table.Cell hideBelow="md">{formatDate(order.created_at)}</Table.Cell>
                         <Table.Cell>
                           <Badge colorPalette={info.color}>{info.label}</Badge>
                         </Table.Cell>

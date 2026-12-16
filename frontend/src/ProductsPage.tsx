@@ -8,7 +8,6 @@ import {
   Center,
   Field,
   Flex,
-  Heading,
   Input,
   Link,
   NativeSelect,
@@ -18,6 +17,8 @@ import {
   Text,
 } from '@chakra-ui/react'
 import { api } from './api'
+import { Plus } from 'lucide-react'
+import { PageHeader } from './ui'
 import { useAuth } from './auth'
 import ProductForm from './ProductForm'
 import {
@@ -99,12 +100,18 @@ export default function ProductsPage() {
 
   return (
     <Stack gap="6">
-      <Flex align="center" justify="space-between" gap="4" wrap="wrap">
-        <Heading size="xl">Producten</Heading>
-        {isAdmin && !showCreateForm && (
-          <Button onClick={() => setShowCreateForm(true)}>Nieuw product</Button>
-        )}
-      </Flex>
+      <PageHeader
+        title="Producten"
+        subtitle="Zoek op naam of SKU en bekijk de voorraad per vak."
+        actions={
+          isAdmin &&
+          !showCreateForm && (
+            <Button size="sm" onClick={() => setShowCreateForm(true)}>
+              <Plus size={16} /> Nieuw product
+            </Button>
+          )
+        }
+      />
 
       {isAdmin && showCreateForm && (
         <ProductForm
@@ -191,9 +198,9 @@ export default function ProductsPage() {
               <Table.Root interactive>
                 <Table.Header>
                   <Table.Row>
-                    <Table.ColumnHeader>SKU</Table.ColumnHeader>
-                    <Table.ColumnHeader>Naam</Table.ColumnHeader>
-                    <Table.ColumnHeader>Categorie</Table.ColumnHeader>
+                    <Table.ColumnHeader hideBelow="md">SKU</Table.ColumnHeader>
+                    <Table.ColumnHeader ps={{ base: '6', md: undefined }}>Naam</Table.ColumnHeader>
+                    <Table.ColumnHeader hideBelow="md">Categorie</Table.ColumnHeader>
                     <Table.ColumnHeader textAlign="end">Beschikbaar</Table.ColumnHeader>
                     <Table.ColumnHeader>Status</Table.ColumnHeader>
                   </Table.Row>
@@ -201,15 +208,19 @@ export default function ProductsPage() {
                 <Table.Body>
                   {products.map((product) => (
                     <Table.Row key={product.id}>
-                      <Table.Cell fontFamily="mono" fontSize="sm">
+                      <Table.Cell fontFamily="mono" fontSize="sm" hideBelow="md">
                         {product.sku}
                       </Table.Cell>
-                      <Table.Cell fontWeight="medium">
-                        <Link asChild color="blue.600">
+                      <Table.Cell fontWeight="medium" whiteSpace="normal" ps={{ base: '6', md: undefined }}>
+                        <Link asChild color="brand.fg">
                           <RouterLink to={`/products/${product.id}`}>{product.name}</RouterLink>
                         </Link>
+                        {/* Op mobiel staat de SKU onder de naam in plaats van in een eigen kolom. */}
+                        <Text hideFrom="md" fontFamily="mono" fontSize="xs" fontWeight="normal" color="fg.muted">
+                          {product.sku}
+                        </Text>
                       </Table.Cell>
-                      <Table.Cell>{CATEGORY_LABELS[product.category] ?? product.category}</Table.Cell>
+                      <Table.Cell hideBelow="md">{CATEGORY_LABELS[product.category] ?? product.category}</Table.Cell>
                       <Table.Cell textAlign="end" fontWeight="medium">
                         {product.available}
                       </Table.Cell>
