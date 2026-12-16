@@ -91,3 +91,60 @@ class CreateOrderTests(TestCase):
         self.client.force_login(get_user_model().objects.create_user(username='zonder-rol'))
 
         self.assertEqual(self.post([{'product': self.mouse.pk, 'quantity': 1}]).status_code, 403)
+
+
+class FindOrderTests(TestCase):
+    """US-06: een order terugvinden op klant of ordernummer, filteren op status."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from .services import OrderService
+
+        user = get_user_model().objects.create_user(username='medewerker')
+        user.groups.add(Group.objects.get(name=EMPLOYEE))
+        cls.user = user
+        product = Product.objects.create(sku='HS-1', name='Headset', category='headset', price=Decimal('10.00'))
+        Stock.objects.create(product=product, location=Location.objects.create(code='A-01'), on_hand=10)
+        sanne = Customer.objects.create(type=Customer.Type.CONSUMER, name='Sanne de Vries')
+        gamehub = Customer.objects.create(type=Customer.Type.BUSINESS, name='GameHub')
+        cls.sanne_order = OrderService.create_order(sanne, user, [(product, 2)])
+        cls.gamehub_order = OrderService.create_order(gamehub, user, [(product, 1)])
+        Order.objects.filter(pk=cls.gamehub_order.pk).update(status=Order.Status.SHIPPED)
+
+    def setUp(self):
+        self.client.force_login(self.user)
+
+    def numbers(self, query=''):
+        response = self.client.get(f'{URL}{query}')
+        self.assertEqual(response.status_code, 200)
+        return [order['order_number'] for order in response.data]
+
+    def test_list_shows_newest_first(self):
+        self.assertEqual(self.numbers(), [self.gamehub_order.order_number, self.sanne_order.order_number])
+
+    def test_search_on_customer_name_and_order_number(self):
+        self.assertEqual(self.numbers('?search=sanne'), [self.sanne_order.order_number])
+        self.assertEqual(self.numbers(f'?search={self.gamehub_order.order_number}'), [self.gamehub_order.order_number])
+
+    def test_filter_on_status(self):
+        self.assertEqual(self.numbers('?status=shipped'), [self.gamehub_order.order_number])
+        self.assertEqual(self.numbers('?status=new&search=gamehub'), [])
+
+    def test_unknown_status_is_refused(self):
+        self.assertEqual(self.client.get(f'{URL}?status=lost').status_code, 400)
+
+    def test_detail_shows_products_quantities_and_status(self):
+        response = self.client.get(f'{URL}{self.sanne_order.pk}/')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['status'], 'new')
+        self.assertEqual(response.data['customer_name'], 'Sanne de Vries')
+        self.assertEqual(
+            [(line['product_sku'], line['quantity']) for line in response.data['lines']], [('HS-1', 2)],
+        )
+
+    def test_user_without_role_is_refused(self):
+        self.client.force_login(get_user_model().objects.create_user(username='zonder-rol'))
+
+        self.assertEqual(self.client.get(URL).status_code, 403)
+        self.assertEqual(self.client.get(f'{URL}{self.sanne_order.pk}/').status_code, 403)

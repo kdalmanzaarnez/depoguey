@@ -34,10 +34,16 @@ class OrderLineSerializer(serializers.ModelSerializer):
         fields = ['product', 'product_sku', 'product_name', 'quantity', 'unit_price']
 
 
-class OrderSerializer(serializers.ModelSerializer):
+class OrderListSerializer(serializers.ModelSerializer):
     customer_name = serializers.CharField(source='customer.name', read_only=True)
-    lines = OrderLineSerializer(many=True, read_only=True)
 
     class Meta:
         model = Order
-        fields = ['id', 'order_number', 'customer', 'customer_name', 'status', 'created_at', 'lines']
+        fields = ['id', 'order_number', 'customer', 'customer_name', 'status', 'created_at']
+
+
+class OrderSerializer(OrderListSerializer):
+    lines = OrderLineSerializer(many=True, read_only=True)
+
+    class Meta(OrderListSerializer.Meta):
+        fields = OrderListSerializer.Meta.fields + ['lines']

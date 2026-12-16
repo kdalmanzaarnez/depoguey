@@ -1,8 +1,67 @@
-import { Link as RouterLink } from 'react-router'
-import { Button, Flex, Heading, Stack, Text } from '@chakra-ui/react'
+import { useEffect, useState } from 'react'
+import { Link as RouterLink, useSearchParams } from 'react-router'
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  Center,
+  Field,
+  Flex,
+  Heading,
+  Input,
+  Link,
+  NativeSelect,
+  Spinner,
+  Stack,
+  Table,
+  Text,
+} from '@chakra-ui/react'
+import { api } from './api'
+import { ORDER_STATUSES, formatDate, statusInfo, type OrderListItem } from './orders'
 
-// shortcut: alleen de knop naar het orderformulier (US-07); zoeken en de orderlijst komen met US-06.
+// US-06: orders zoeken op klant of ordernummer en filteren op status.
 export default function OrdersPage() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const search = searchParams.get('search') ?? ''
+  const status = searchParams.get('status') ?? ''
+
+  const [result, setResult] = useState<{ query: string; orders: OrderListItem[]; error: string } | null>(null)
+
+  const query = new URLSearchParams()
+  if (search.trim()) query.set('search', search.trim())
+  if (status) query.set('status', status)
+  const queryString = query.toString()
+
+  function updateFilter(key: string, value: string) {
+    const next = new URLSearchParams(searchParams)
+    if (value) {
+      next.set(key, value)
+    } else {
+      next.delete(key)
+    }
+    setSearchParams(next, { replace: true })
+  }
+
+  useEffect(() => {
+    const controller = new AbortController()
+    api<OrderListItem[]>(`/orders/${queryString ? `?${queryString}` : ''}`, { signal: controller.signal })
+      .then((orders) => setResult({ query: queryString, orders, error: '' }))
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return
+        setResult({
+          query: queryString,
+          orders: [],
+          error: err instanceof Error ? err.message : 'Kon orders niet laden.',
+        })
+      })
+    return () => controller.abort()
+  }, [queryString])
+
+  const loading = result?.query !== queryString
+  const orders = loading ? [] : result.orders
+  const error = loading ? '' : result.error
+
   return (
     <Stack gap="6">
       <Flex justify="space-between" align="center" gap="4" wrap="wrap">
@@ -11,7 +70,93 @@ export default function OrdersPage() {
           <RouterLink to="/orders/new">Nieuwe order</RouterLink>
         </Button>
       </Flex>
-      <Text color="fg.muted">Het orderoverzicht wordt nog gebouwd.</Text>
+
+      <Card.Root>
+        <Card.Body>
+          <Flex gap="4" direction={{ base: 'column', md: 'row' }} align={{ md: 'flex-end' }}>
+            <Field.Root flex="2">
+              <Field.Label>Zoeken</Field.Label>
+              <Input
+                placeholder="Zoek op klantnaam of ordernummer..."
+                value={search}
+                onChange={(e) => updateFilter('search', e.target.value)}
+              />
+            </Field.Root>
+            <Field.Root flex="1">
+              <Field.Label>Status</Field.Label>
+              <NativeSelect.Root>
+                <NativeSelect.Field value={status} onChange={(e) => updateFilter('status', e.target.value)}>
+                  <option value="">Alle statussen</option>
+                  {ORDER_STATUSES.map((item) => (
+                    <option key={item.value} value={item.value}>
+                      {item.label}
+                    </option>
+                  ))}
+                </NativeSelect.Field>
+                <NativeSelect.Indicator />
+              </NativeSelect.Root>
+            </Field.Root>
+            {(search || status) && (
+              <Button variant="outline" onClick={() => setSearchParams({}, { replace: true })}>
+                Wis filters
+              </Button>
+            )}
+          </Flex>
+        </Card.Body>
+      </Card.Root>
+
+      {error && (
+        <Alert.Root status="error">
+          <Alert.Indicator />
+          <Alert.Title>{error}</Alert.Title>
+        </Alert.Root>
+      )}
+
+      <Card.Root>
+        <Card.Body p="0">
+          {loading ? (
+            <Center py="12">
+              <Spinner />
+            </Center>
+          ) : orders.length === 0 ? (
+            <Center py="12">
+              <Text color="fg.muted">Geen orders gevonden.</Text>
+            </Center>
+          ) : (
+            <Table.ScrollArea>
+              <Table.Root interactive>
+                <Table.Header>
+                  <Table.Row>
+                    <Table.ColumnHeader>Ordernummer</Table.ColumnHeader>
+                    <Table.ColumnHeader>Klant</Table.ColumnHeader>
+                    <Table.ColumnHeader>Datum</Table.ColumnHeader>
+                    <Table.ColumnHeader>Status</Table.ColumnHeader>
+                  </Table.Row>
+                </Table.Header>
+                <Table.Body>
+                  {orders.map((order) => {
+                    const info = statusInfo(order.status)
+                    return (
+                      <Table.Row key={order.id}>
+                        <Table.Cell fontFamily="mono" fontWeight="medium">
+                          <Link asChild color="blue.600">
+                            <RouterLink to={`/orders/${order.id}`}>{order.order_number}</RouterLink>
+                          </Link>
+                        </Table.Cell>
+                        <Table.Cell>{order.customer_name}</Table.Cell>
+                        <Table.Cell>{formatDate(order.created_at)}</Table.Cell>
+                        <Table.Cell>
+                          <Badge colorPalette={info.color}>{info.label}</Badge>
+                        </Table.Cell>
+                      </Table.Row>
+                    )
+                  })}
+                </Table.Body>
+              </Table.Root>
+            </Table.ScrollArea>
+          )}
+        </Card.Body>
+      </Card.Root>
     </Stack>
   )
 }
