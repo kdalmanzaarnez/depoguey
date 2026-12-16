@@ -7,6 +7,8 @@ import LoginPage from './LoginPage'
 import { PAGES } from './pages'
 import ProductDetailPage from './ProductDetailPage'
 import ProductsPage from './ProductsPage'
+import CustomersPage from './CustomersPage'
+import CustomerDetailPage from './CustomerDetailPage'
 
 function RequireRole({ roles, children }: { roles: Role[]; children: ReactNode }) {
   const { user, loading } = useAuth()
@@ -45,7 +47,7 @@ export default function App() {
             </RequireRole>
           }
         >
-          {PAGES.filter((page) => page.path !== '/products').map((page) => (
+          {PAGES.filter((page) => !['/products', '/customers'].includes(page.path)).map((page) => (
             <Route
               key={page.path}
               path={page.path}
@@ -70,6 +72,22 @@ export default function App() {
             element={
               <RequireRole roles={['employee', 'admin']}>
                 <ProductDetailPage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="/customers"
+            element={
+              <RequireRole roles={['employee', 'admin']}>
+                <CustomersPage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="/customers/:id"
+            element={
+              <RequireRole roles={['employee', 'admin']}>
+                <CustomerDetailPage />
               </RequireRole>
             }
           />

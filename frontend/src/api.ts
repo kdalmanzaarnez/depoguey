@@ -28,7 +28,9 @@ export async function api<T>(
   })
   if (!response.ok) {
     const data = await response.json().catch(() => ({}))
-    throw new ApiError(response.status, data.detail ?? 'Er ging iets mis.')
+    // DRF geeft veldfouten als {veld: [melding]}; toon dan de eerste melding.
+    const fieldError = Object.values(data).flat().find((value) => typeof value === 'string')
+    throw new ApiError(response.status, data.detail ?? fieldError ?? 'Er ging iets mis.')
   }
   return response.status === 204 ? (undefined as T) : response.json()
 }
