@@ -94,6 +94,16 @@ class StockService:
     @transaction.atomic
     def release_stock(allocations: Sequence[StockAllocationItem]) -> None:
         """Geeft gereserveerde voorraad weer vrij op de oorspronkelijke magazijnvakken."""
+        StockService._take_reserved(allocations, ship=False)
+
+    @staticmethod
+    @transaction.atomic
+    def ship_stock(allocations: Sequence[StockAllocationItem]) -> None:
+        """Verzendt gereserveerde voorraad: fysiek en gereserveerd dalen samen per vak."""
+        StockService._take_reserved(allocations, ship=True)
+
+    @staticmethod
+    def _take_reserved(allocations: Sequence[StockAllocationItem], ship: bool) -> None:
         if not allocations:
             return
 
@@ -125,4 +135,6 @@ class StockService:
         for stock_id in stock_ids:
             stock = locked_rows[stock_id]
             stock.reserved -= release_per_stock[stock_id]
-            stock.save(update_fields=['reserved'])
+            if ship:
+                stock.on_hand -= release_per_stock[stock_id]
+            stock.save(update_fields=['reserved', 'on_hand'] if ship else ['reserved'])

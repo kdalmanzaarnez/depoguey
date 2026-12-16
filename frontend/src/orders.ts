@@ -35,3 +35,12 @@ const dateFormat = new Intl.DateTimeFormat('nl-NL', { dateStyle: 'medium', timeS
 export function formatDate(value: string): string {
   return dateFormat.format(new Date(value))
 }
+
+// Een orderregel in een formulier; waarden zijn tekst zolang de gebruiker typt.
+export type Line = { product: string; quantity: string }
+
+export const EMPTY_LINE: Line = { product: '', quantity: '1' }
+
+export function linesToPayload(lines: Line[]) {
+  return lines.map((line) => ({ product: Number(line.product), quantity: Number(line.quantity) }))
+}

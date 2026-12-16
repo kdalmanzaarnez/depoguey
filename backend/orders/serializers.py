@@ -11,8 +11,7 @@ class OrderLineInputSerializer(serializers.Serializer):
     quantity = serializers.IntegerField(min_value=1)
 
 
-class OrderCreateSerializer(serializers.Serializer):
-    customer = serializers.PrimaryKeyRelatedField(queryset=Customer.objects.all())
+class OrderLinesSerializer(serializers.Serializer):
     lines = OrderLineInputSerializer(many=True)
 
     def validate_lines(self, lines):
@@ -23,6 +22,14 @@ class OrderCreateSerializer(serializers.Serializer):
         if len(product_ids) != len(set(product_ids)):
             raise serializers.ValidationError('Elk product mag maar één keer in de order staan.')
         return lines
+
+
+class OrderCreateSerializer(OrderLinesSerializer):
+    customer = serializers.PrimaryKeyRelatedField(queryset=Customer.objects.all())
+
+
+class OrderStatusSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(choices=Order.Status.choices)
 
 
 class OrderLineSerializer(serializers.ModelSerializer):

@@ -15,6 +15,8 @@ import {
   Text,
 } from '@chakra-ui/react'
 import { ApiError, api } from './api'
+import { useAuth } from './auth'
+import OrderAdminPanel from './OrderAdminPanel'
 import { ORDER_STATUSES, formatDate, statusInfo, type OrderDetail } from './orders'
 import { formatPrice } from './products'
 
@@ -43,6 +45,7 @@ function Progress({ status }: { status: OrderDetail['status'] }) {
 // US-06: de orderpagina toont de producten, aantallen en voortgang.
 export default function OrderDetailPage() {
   const { id = '' } = useParams()
+  const isAdmin = useAuth().user?.role === 'admin'
   const [result, setResult] = useState<{ id: string; order: OrderDetail | null; error: string } | null>(null)
 
   useEffect(() => {
@@ -111,6 +114,8 @@ export default function OrderDetailPage() {
               </SimpleGrid>
             </Card.Body>
           </Card.Root>
+
+          {isAdmin && <OrderAdminPanel order={order} onChange={(updated) => setResult({ id, order: updated, error: '' })} />}
 
           <Card.Root>
             <Card.Header>
