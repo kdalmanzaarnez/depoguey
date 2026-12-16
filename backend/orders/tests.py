@@ -1,14 +1,18 @@
+import threading
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
-from django.test import TestCase
+from django.db import connection
+from django.test import TestCase, TransactionTestCase
 
 from accounts.roles import ADMIN, EMPLOYEE
 from customers.models import Customer
 from inventory.models import Location, Product, Stock
+from inventory.services import InsufficientStockError
 
 from .models import Order, OrderLine, StockAllocation
+from .services import OrderService
 
 URL = '/api/orders/'
 
@@ -298,3 +302,90 @@ class DashboardTests(TestCase):
     def test_requires_login(self):
         self.client.logout()
         self.assertEqual(self.client.get('/api/dashboard/').status_code, 403)
+class SalesReportTests(TestCase):
+    """US-15: verkooprapport met maximaal vijf producten, alleen verzonden orders, alleen voor admins."""
+
+    URL = '/api/reports/sales/'
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.admin = get_user_model().objects.create_user(username='admin')
+        cls.admin.groups.add(Group.objects.get(name=ADMIN))
+        cls.employee = get_user_model().objects.create_user(username='medewerker')
+        cls.employee.groups.add(Group.objects.get(name=EMPLOYEE))
+        cls.customer = Customer.objects.create(type=Customer.Type.CONSUMER, name='Sanne')
+        cls.products = [
+            Product.objects.create(sku=f'P-{i}', name=f'Product {i}', category='headset', price=Decimal('10.00'))
+            for i in range(7)
+        ]
+        cls.headset = cls.products[0]
+
+    def order(self, status, *lines):
+        order = Order.objects.create(customer=self.customer, created_by=self.admin, status=status)
+        for product, quantity in lines:
+            OrderLine.objects.create(order=order, product=product, quantity=quantity, unit_price=Decimal('10.00'))
+
+    def get(self):
+        self.client.force_login(self.admin)
+        response = self.client.get(self.URL)
+        self.assertEqual(response.status_code, 200)
+        return response.json()['products']
+
+    def test_counts_units_from_shipped_orders_only(self):
+        # Voorbeeld uit het plan: de ene klant koopt drie headsets, de andere één -> 4 verkochte stuks.
+        self.order(Order.Status.SHIPPED, (self.headset, 3))
+        self.order(Order.Status.SHIPPED, (self.headset, 1))
+        for status in (Order.Status.NEW, Order.Status.PROCESSING, Order.Status.CANCELLED):
+            self.order(status, (self.headset, 50))
+
+        self.assertEqual(self.get(), [{'id': self.headset.pk, 'sku': 'P-0', 'name': 'Product 0', 'units_sold': 4}])
+
+    def test_max_five_products_most_sold_first(self):
+        # Product i verkoopt i+1 stuks; de twee minst verkochte (P-0, P-1) vallen buiten de top vijf.
+        for i, product in enumerate(self.products):
+            self.order(Order.Status.SHIPPED, (product, i + 1))
+
+        self.assertEqual([(p['sku'], p['units_sold']) for p in self.get()], [(f'P-{i}', i + 1) for i in range(6, 1, -1)])
+
+    def test_empty_without_shipped_orders(self):
+        self.assertEqual(self.get(), [])
+
+    def test_only_admins(self):
+        self.client.force_login(self.employee)
+        self.assertEqual(self.client.get(self.URL).status_code, 403)
+        self.client.logout()
+        self.assertEqual(self.client.get(self.URL).status_code, 403)
+
+
+class LastItemRaceTests(TransactionTestCase):
+    """Twee gelijktijdige orders voor het laatste stuk: MySQL vergrendelt de voorraadrij, dus er wint er één."""
+
+    def test_only_one_order_gets_the_last_item(self):
+        user = get_user_model().objects.create_user(username='medewerker')
+        customer = Customer.objects.create(type=Customer.Type.CONSUMER, name='Sanne')
+        product = Product.objects.create(sku='HS-1', name='Headset', category='headset', price=Decimal('10.00'))
+        stock = Stock.objects.create(product=product, location=Location.objects.create(code='A-01'), on_hand=1)
+
+        start = threading.Barrier(2)
+        results = []
+
+        def place_order():
+            try:
+                start.wait()
+                OrderService.create_order(customer, user, [(product, 1)])
+                results.append('ok')
+            except InsufficientStockError:
+                results.append('tekort')
+            finally:
+                connection.close()  # elke thread heeft een eigen databaseverbinding
+
+        threads = [threading.Thread(target=place_order) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        self.assertEqual(sorted(results), ['ok', 'tekort'])
+        self.assertEqual(Order.objects.count(), 1)
+        stock.refresh_from_db()
+        self.assertEqual((stock.on_hand, stock.reserved), (1, 1))

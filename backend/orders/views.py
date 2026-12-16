@@ -130,3 +130,20 @@ class DashboardView(APIView):
                 'items': list(low_stock.values('id', 'sku', 'name', 'available', 'min_stock')[:self.LIMIT]),
             },
         })
+
+
+class SalesReportView(APIView):
+    """US-15: de vijf producten met de meeste verkochte stuks, alleen uit verzonden orders."""
+
+    permission_classes = [IsAdminRole]
+    LIMIT = 5
+
+    def get(self, request):
+        products = (
+            OrderLine.objects.filter(order__status=Order.Status.SHIPPED)
+            .values('product', sku=F('product__sku'), name=F('product__name'))
+            .annotate(units_sold=Sum('quantity'))
+            .order_by('-units_sold', 'sku')[:self.LIMIT]
+        )
+        # 'id' kan geen alias zijn: dat botst met OrderLine.id.
+        return Response({'products': [{'id': p.pop('product'), **p} for p in products]})

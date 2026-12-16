@@ -54,19 +54,31 @@ class StockTests(TestCase):
 
 class DemoInventoryTests(TestCase):
     @patch.dict('os.environ', {'DEMO_PASSWORD': 'test-wachtwoord-123'})
-    def test_seed_demo_creates_stock_once(self):
+    def test_seed_demo_creates_stock_and_orders_once(self):
+        from orders.models import Order
+
         call_command('seed_demo', stdout=StringIO())
 
         headset = Product.objects.get(sku='DEMO-HS-01', is_active=True)
         self.assertTrue(Product.objects.filter(sku='DEMO-MS-01', is_active=False).exists())
-        self.assertEqual(dict(headset.stock.values_list('location__code', 'on_hand')), {'A-01': 10, 'A-02': 5})
+        # Beginvoorraad 10 + 5; de demo-orders verzenden er 4 en reserveren er 2, allemaal uit A-01 eerst.
+        self.assertEqual(
+            sorted(headset.stock.values_list('location__code', 'on_hand', 'reserved')),
+            [('A-01', 6, 2), ('A-02', 5, 0)],
+        )
+        self.assertEqual(
+            sorted(Order.objects.values_list('status', flat=True)),
+            ['new', 'processing', 'shipped', 'shipped', 'shipped'],
+        )
 
         headset.stock.filter(location__code='A-01').update(on_hand=8, reserved=2)
         call_command('seed_demo', stdout=StringIO())
 
-        self.assertEqual(Product.objects.count(), 2)
-        self.assertEqual(Location.objects.count(), 2)
-        self.assertEqual(Stock.objects.count(), 2)
+        # Een tweede run voegt geen producten, vakken, voorraad of orders toe.
+        self.assertEqual(Product.objects.count(), 4)
+        self.assertEqual(Location.objects.count(), 4)
+        self.assertEqual(Stock.objects.count(), 4)
+        self.assertEqual(Order.objects.count(), 5)
         stock = headset.stock.get(location__code='A-01')
         self.assertEqual((stock.on_hand, stock.reserved), (8, 2))
 
