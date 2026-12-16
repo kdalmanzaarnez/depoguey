@@ -94,7 +94,11 @@ export default function OrderFormPage() {
         <Alert.Root status="success">
           <Alert.Indicator />
           <Alert.Title>
-            Order {created.order_number} voor {created.customer_name} is opgeslagen. De voorraad is gereserveerd.
+            Order{' '}
+            <Link asChild color="blue.600">
+              <RouterLink to={`/orders/${created.id}`}>{created.order_number}</RouterLink>
+            </Link>{' '}
+            voor {created.customer_name} is opgeslagen. De voorraad is gereserveerd.
           </Alert.Title>
         </Alert.Root>
       )}

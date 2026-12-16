@@ -11,6 +11,7 @@ import CustomersPage from './CustomersPage'
 import CustomerDetailPage from './CustomerDetailPage'
 import OrdersPage from './OrdersPage'
 import OrderFormPage from './OrderFormPage'
+import OrderDetailPage from './OrderDetailPage'
 
 function RequireRole({ roles, children }: { roles: Role[]; children: ReactNode }) {
   const { user, loading } = useAuth()
@@ -106,6 +107,14 @@ export default function App() {
             element={
               <RequireRole roles={['employee', 'admin']}>
                 <OrderFormPage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="/orders/:id"
+            element={
+              <RequireRole roles={['employee', 'admin']}>
+                <OrderDetailPage />
               </RequireRole>
             }
           />
