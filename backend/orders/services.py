@@ -5,10 +5,10 @@ from inventory.services import StockAllocationItem, StockService
 from .models import Order, OrderLine, StockAllocation
 
 EDITABLE = {Order.Status.NEW, Order.Status.PROCESSING}
-# Toegestane statusovergangen voor US-08; annuleren hoort bij US-09.
+# Toegestane statusovergangen (US-08, US-09). Verzonden en Geannuleerd zijn eindstatussen.
 TRANSITIONS = {
-    Order.Status.NEW: {Order.Status.PROCESSING},
-    Order.Status.PROCESSING: {Order.Status.SHIPPED},
+    Order.Status.NEW: {Order.Status.PROCESSING, Order.Status.CANCELLED},
+    Order.Status.PROCESSING: {Order.Status.SHIPPED, Order.Status.CANCELLED},
 }
 
 
@@ -85,8 +85,11 @@ class OrderService:
     @staticmethod
     @transaction.atomic
     def change_status(order, new_status) -> Order:
-        """Zet de order een stap verder. Verzenden haalt de voorraad precies één keer af."""
+        """Zet de order een stap verder. Verzenden haalt de voorraad precies één keer af,
+        annuleren geeft de reservering precies één keer vrij (US-09)."""
         order = _lock(order)
+        if new_status == order.status == Order.Status.CANCELLED:
+            return order  # Herhaalde annulering: niets meer vrij te geven.
         if new_status not in TRANSITIONS.get(order.status, set()):
             raise OrderStateError(
                 f'Van {order.get_status_display()} naar {Order.Status(new_status).label} is niet toegestaan.'
@@ -94,6 +97,8 @@ class OrderService:
         if new_status == Order.Status.SHIPPED:
             # Allocaties blijven bewaard als historie: welk vak leverde hoeveel.
             StockService.ship_stock(_allocation_items(order))
+        elif new_status == Order.Status.CANCELLED:
+            StockService.release_stock(_allocation_items(order))
         order.status = new_status
         order.save(update_fields=['status', 'updated_at'])
         return order
