@@ -148,3 +148,93 @@ class FindOrderTests(TestCase):
 
         self.assertEqual(self.client.get(URL).status_code, 403)
         self.assertEqual(self.client.get(f'{URL}{self.sanne_order.pk}/').status_code, 403)
+
+
+class ChangeOrderTests(TestCase):
+    """US-08: een admin past een order aan of verzendt hem."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.headset = Product.objects.create(sku='HS-1', name='Headset', category='headset', price=Decimal('10.00'))
+        cls.mouse = Product.objects.create(sku='MS-1', name='Muis', category='mouse', price=Decimal('5.00'))
+        a01 = Location.objects.create(code='A-01')
+        a02 = Location.objects.create(code='A-02')
+        cls.hs_a01 = Stock.objects.create(product=cls.headset, location=a01, on_hand=2)
+        cls.hs_a02 = Stock.objects.create(product=cls.headset, location=a02, on_hand=5)
+        cls.ms_a01 = Stock.objects.create(product=cls.mouse, location=a01, on_hand=3)
+        cls.customer = Customer.objects.create(type=Customer.Type.CONSUMER, name='Sanne')
+
+    def setUp(self):
+        from .services import OrderService
+
+        admin = get_user_model().objects.create_user(username='admin')
+        admin.groups.add(Group.objects.get(name=ADMIN))
+        self.client.force_login(admin)
+        self.order = OrderService.create_order(self.customer, admin, [(self.headset, 3)])
+        self.url = f'{URL}{self.order.pk}/'
+
+    def stock(self):
+        rows = (self.hs_a01, self.hs_a02, self.ms_a01)
+        return [(s.on_hand, s.reserved) for s in (Stock.objects.get(pk=r.pk) for r in rows)]
+
+    def patch(self, lines):
+        return self.client.patch(self.url, {'lines': lines}, content_type='application/json')
+
+    def set_status(self, value):
+        return self.client.post(f'{self.url}status/', {'status': value}, content_type='application/json')
+
+    def test_changing_quantity_changes_reservation(self):
+        self.assertEqual(self.stock(), [(2, 2), (5, 1), (3, 0)])
+
+        response = self.patch([{'product': self.headset.pk, 'quantity': 1}, {'product': self.mouse.pk, 'quantity': 2}])
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.stock(), [(2, 1), (5, 0), (3, 2)])
+        self.assertEqual(StockAllocation.objects.filter(order_line__order=self.order).count(), 2)
+
+    def test_existing_line_keeps_its_price(self):
+        Product.objects.filter(pk=self.headset.pk).update(price=Decimal('99.00'))
+
+        self.patch([{'product': self.headset.pk, 'quantity': 4}])
+
+        self.assertEqual(OrderLine.objects.get(order=self.order).unit_price, Decimal('10.00'))
+
+    def test_shortage_on_change_keeps_old_order(self):
+        response = self.patch([{'product': self.headset.pk, 'quantity': 8}])
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(OrderLine.objects.get(order=self.order).quantity, 3)
+        self.assertEqual(self.stock(), [(2, 2), (5, 1), (3, 0)])
+
+    def test_ship_lowers_stock_exactly_once(self):
+        self.assertEqual(self.set_status('processing').status_code, 200)
+        self.assertEqual(self.set_status('shipped').status_code, 200)
+        self.assertEqual(self.stock(), [(0, 0), (4, 0), (3, 0)])
+
+        # Een tweede verzending verandert niets.
+        self.assertEqual(self.set_status('shipped').status_code, 400)
+        self.assertEqual(self.stock(), [(0, 0), (4, 0), (3, 0)])
+        # Allocaties blijven als historie bewaard.
+        self.assertEqual(StockAllocation.objects.filter(order_line__order=self.order).count(), 2)
+
+    def test_invalid_transitions_are_refused(self):
+        self.assertEqual(self.set_status('shipped').status_code, 400)  # new → shipped slaat een stap over
+        self.assertEqual(self.set_status('new').status_code, 400)
+        self.assertEqual(self.set_status('lost').status_code, 400)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, Order.Status.NEW)
+
+    def test_shipped_order_cannot_be_changed(self):
+        self.set_status('processing')
+        self.set_status('shipped')
+
+        self.assertEqual(self.patch([{'product': self.headset.pk, 'quantity': 1}]).status_code, 400)
+
+    def test_employee_cannot_change_or_ship(self):
+        employee = get_user_model().objects.create_user(username='medewerker')
+        employee.groups.add(Group.objects.get(name=EMPLOYEE))
+        self.client.force_login(employee)
+
+        self.assertEqual(self.patch([{'product': self.headset.pk, 'quantity': 1}]).status_code, 403)
+        self.assertEqual(self.set_status('processing').status_code, 403)
+        self.assertEqual(self.client.get(self.url).status_code, 200)
