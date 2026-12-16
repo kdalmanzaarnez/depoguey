@@ -389,3 +389,32 @@ class LastItemRaceTests(TransactionTestCase):
         self.assertEqual(Order.objects.count(), 1)
         stock.refresh_from_db()
         self.assertEqual((stock.on_hand, stock.reserved), (1, 1))
+
+
+class DashboardChartTests(TestCase):
+    """Grafiekdata op het dashboard: orders per status en per dag."""
+
+    def test_status_counts_and_orders_per_day(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        user = get_user_model().objects.create_user(username='medewerker')
+        user.groups.add(Group.objects.get(name=EMPLOYEE))
+        customer = Customer.objects.create(type=Customer.Type.CONSUMER, name='Sanne')
+        for status in ('new', 'new', 'shipped'):
+            Order.objects.create(customer=customer, created_by=user, status=status)
+        old = Order.objects.create(customer=customer, created_by=user, status='cancelled')
+        Order.objects.filter(pk=old.pk).update(created_at=timezone.now() - timedelta(days=10))
+        self.client.force_login(user)
+
+        data = self.client.get('/api/dashboard/').json()
+
+        self.assertEqual(
+            {row['status']: row['count'] for row in data['status_counts']},
+            {'new': 2, 'processing': 0, 'shipped': 1, 'cancelled': 1},
+        )
+        per_day = data['orders_per_day']
+        self.assertEqual(len(per_day), 7)
+        self.assertEqual(per_day[-1], {'date': timezone.localdate().isoformat(), 'count': 3})
+        self.assertEqual(sum(day['count'] for day in per_day), 3)  # de order van 10 dagen terug valt erbuiten
