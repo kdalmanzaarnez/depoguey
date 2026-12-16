@@ -155,7 +155,7 @@ class FindOrderTests(TestCase):
 
 
 class ChangeOrderTests(TestCase):
-    """US-08: een admin past een order aan of verzendt hem."""
+    """US-08/09: een admin past een order aan, verzendt of annuleert hem."""
 
     @classmethod
     def setUpTestData(cls):
@@ -242,6 +242,39 @@ class ChangeOrderTests(TestCase):
         self.assertEqual(self.patch([{'product': self.headset.pk, 'quantity': 1}]).status_code, 403)
         self.assertEqual(self.set_status('processing').status_code, 403)
         self.assertEqual(self.client.get(self.url).status_code, 200)
+
+
+    def test_cancel_releases_stock_once(self):
+        """US-09: de order blijft zichtbaar als Geannuleerd; een tweede annulering geeft niets extra vrij."""
+        self.set_status('processing')
+
+        response = self.set_status('cancelled')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['status'], 'cancelled')
+        self.assertEqual(self.stock(), [(2, 0), (5, 0), (3, 0)])
+        # Een tweede order reserveert intussen het vrijgekomen vak opnieuw.
+        from .services import OrderService
+        OrderService.create_order(self.customer, self.order.created_by, [(self.headset, 1)])
+
+        self.assertEqual(self.set_status('cancelled').status_code, 200)
+        self.assertEqual(self.stock(), [(2, 1), (5, 0), (3, 0)])
+        self.assertEqual(self.client.get(self.url).json()['status'], 'cancelled')
+
+    def test_cancelled_and_shipped_are_final(self):
+        self.set_status('cancelled')
+        self.assertEqual(self.set_status('processing').status_code, 400)
+        self.assertEqual(self.patch([{'product': self.headset.pk, 'quantity': 1}]).status_code, 400)
+
+        other = self.client.post(URL, {'customer': self.customer.pk, 'lines': [{'product': self.mouse.pk, 'quantity': 1}]},
+                                 content_type='application/json').json()
+        status_url = f'{URL}{other["id"]}/status/'
+        self.client.post(status_url, {'status': 'processing'}, content_type='application/json')
+        self.client.post(status_url, {'status': 'shipped'}, content_type='application/json')
+        self.assertEqual(
+            self.client.post(status_url, {'status': 'cancelled'}, content_type='application/json').status_code, 400,
+        )
+        self.assertEqual(self.stock()[2], (2, 0))
 
 
 class DashboardTests(TestCase):
