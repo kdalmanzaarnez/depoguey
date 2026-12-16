@@ -17,10 +17,14 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import include, path
 
+from orders.views import DashboardView, SalesReportView
+
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/auth/', include('accounts.urls')),
     path('api/products/', include('inventory.urls')),
     path('api/customers/', include('customers.urls')),
     path('api/orders/', include('orders.urls')),
+    path('api/dashboard/', DashboardView.as_view(), name='dashboard'),
+    path('api/reports/sales/', SalesReportView.as_view(), name='sales-report'),
 ]

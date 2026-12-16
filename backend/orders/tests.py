@@ -1,14 +1,18 @@
+import threading
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
-from django.test import TestCase
+from django.db import connection
+from django.test import TestCase, TransactionTestCase
 
 from accounts.roles import ADMIN, EMPLOYEE
 from customers.models import Customer
 from inventory.models import Location, Product, Stock
+from inventory.services import InsufficientStockError
 
 from .models import Order, OrderLine, StockAllocation
+from .services import OrderService
 
 URL = '/api/orders/'
 
@@ -271,3 +275,150 @@ class ChangeOrderTests(TestCase):
             self.client.post(status_url, {'status': 'cancelled'}, content_type='application/json').status_code, 400,
         )
         self.assertEqual(self.stock()[2], (2, 0))
+
+
+class DashboardTests(TestCase):
+    """US-12/13/14: het dashboard toont recente orders, het populairste product en meldingen."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from .services import OrderService
+
+        cls.user = get_user_model().objects.create_user(username='medewerker')
+        cls.user.groups.add(Group.objects.get(name=EMPLOYEE))
+        customer = Customer.objects.create(type=Customer.Type.CONSUMER, name='Sanne')
+        cls.headset = Product.objects.create(sku='HS-1', name='Headset', category='headset', price=Decimal('10.00'))
+        cls.mouse = Product.objects.create(sku='MS-1', name='Muis', category='mouse', price=Decimal('5.00'), min_stock=3)
+        cls.empty = Product.objects.create(sku='KB-1', name='Toetsenbord', category='keyboard', price=Decimal('5.00'))
+        a01 = Location.objects.create(code='A-01')
+        Stock.objects.create(product=cls.headset, location=a01, on_hand=20)
+        Stock.objects.create(product=cls.mouse, location=a01, on_hand=10)
+
+        # Voorbeeld uit het plan: twee orders met headsets (3 en 1 stuks), daarnaast vijf muis-orders
+        # waarvan vier geannuleerd. Headset staat in 2 orders, muis telt 1 order.
+        cls.orders = [
+            OrderService.create_order(customer, cls.user, [(cls.headset, 3)]),
+            OrderService.create_order(customer, cls.user, [(cls.headset, 1), (cls.mouse, 1)]),
+        ]
+        for _ in range(4):
+            order = Order.objects.create(customer=customer, created_by=cls.user, status=Order.Status.CANCELLED)
+            OrderLine.objects.create(order=order, product=cls.mouse, quantity=1, unit_price=Decimal('5.00'))
+            cls.orders.append(order)
+
+    def setUp(self):
+        self.client.force_login(self.user)
+
+    def get(self):
+        response = self.client.get('/api/dashboard/')
+        self.assertEqual(response.status_code, 200)
+        return response.json()
+
+    def test_recent_orders_newest_first_max_five(self):
+        recent = self.get()['recent_orders']
+
+        self.assertEqual([order['id'] for order in recent], [order.pk for order in reversed(self.orders)][:5])
+
+    def test_popular_product_ignores_cancelled_orders(self):
+        self.assertEqual(self.get()['popular_product'], {'id': self.headset.pk, 'sku': 'HS-1', 'name': 'Headset', 'order_count': 2})
+
+    def test_alerts_for_new_orders_and_low_stock(self):
+        data = self.get()
+
+        self.assertEqual(data['new_orders']['count'], 2)
+        self.assertEqual({o['id'] for o in data['new_orders']['items']}, {self.orders[0].pk, self.orders[1].pk})
+        # Muis: 10 fysiek, 1 gereserveerd = 9 > 3, dus geen melding. Toetsenbord heeft niets.
+        self.assertEqual([p['sku'] for p in data['low_stock']['items']], ['KB-1'])
+
+        Stock.objects.filter(product=self.mouse).update(on_hand=4)  # 4 - 1 = 3 beschikbaar, gelijk aan minimum
+        self.assertEqual([p['sku'] for p in self.get()['low_stock']['items']], ['KB-1', 'MS-1'])
+
+    def test_requires_login(self):
+        self.client.logout()
+        self.assertEqual(self.client.get('/api/dashboard/').status_code, 403)
+class SalesReportTests(TestCase):
+    """US-15: verkooprapport met maximaal vijf producten, alleen verzonden orders, alleen voor admins."""
+
+    URL = '/api/reports/sales/'
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.admin = get_user_model().objects.create_user(username='admin')
+        cls.admin.groups.add(Group.objects.get(name=ADMIN))
+        cls.employee = get_user_model().objects.create_user(username='medewerker')
+        cls.employee.groups.add(Group.objects.get(name=EMPLOYEE))
+        cls.customer = Customer.objects.create(type=Customer.Type.CONSUMER, name='Sanne')
+        cls.products = [
+            Product.objects.create(sku=f'P-{i}', name=f'Product {i}', category='headset', price=Decimal('10.00'))
+            for i in range(7)
+        ]
+        cls.headset = cls.products[0]
+
+    def order(self, status, *lines):
+        order = Order.objects.create(customer=self.customer, created_by=self.admin, status=status)
+        for product, quantity in lines:
+            OrderLine.objects.create(order=order, product=product, quantity=quantity, unit_price=Decimal('10.00'))
+
+    def get(self):
+        self.client.force_login(self.admin)
+        response = self.client.get(self.URL)
+        self.assertEqual(response.status_code, 200)
+        return response.json()['products']
+
+    def test_counts_units_from_shipped_orders_only(self):
+        # Voorbeeld uit het plan: de ene klant koopt drie headsets, de andere één -> 4 verkochte stuks.
+        self.order(Order.Status.SHIPPED, (self.headset, 3))
+        self.order(Order.Status.SHIPPED, (self.headset, 1))
+        for status in (Order.Status.NEW, Order.Status.PROCESSING, Order.Status.CANCELLED):
+            self.order(status, (self.headset, 50))
+
+        self.assertEqual(self.get(), [{'id': self.headset.pk, 'sku': 'P-0', 'name': 'Product 0', 'units_sold': 4}])
+
+    def test_max_five_products_most_sold_first(self):
+        # Product i verkoopt i+1 stuks; de twee minst verkochte (P-0, P-1) vallen buiten de top vijf.
+        for i, product in enumerate(self.products):
+            self.order(Order.Status.SHIPPED, (product, i + 1))
+
+        self.assertEqual([(p['sku'], p['units_sold']) for p in self.get()], [(f'P-{i}', i + 1) for i in range(6, 1, -1)])
+
+    def test_empty_without_shipped_orders(self):
+        self.assertEqual(self.get(), [])
+
+    def test_only_admins(self):
+        self.client.force_login(self.employee)
+        self.assertEqual(self.client.get(self.URL).status_code, 403)
+        self.client.logout()
+        self.assertEqual(self.client.get(self.URL).status_code, 403)
+
+
+class LastItemRaceTests(TransactionTestCase):
+    """Twee gelijktijdige orders voor het laatste stuk: MySQL vergrendelt de voorraadrij, dus er wint er één."""
+
+    def test_only_one_order_gets_the_last_item(self):
+        user = get_user_model().objects.create_user(username='medewerker')
+        customer = Customer.objects.create(type=Customer.Type.CONSUMER, name='Sanne')
+        product = Product.objects.create(sku='HS-1', name='Headset', category='headset', price=Decimal('10.00'))
+        stock = Stock.objects.create(product=product, location=Location.objects.create(code='A-01'), on_hand=1)
+
+        start = threading.Barrier(2)
+        results = []
+
+        def place_order():
+            try:
+                start.wait()
+                OrderService.create_order(customer, user, [(product, 1)])
+                results.append('ok')
+            except InsufficientStockError:
+                results.append('tekort')
+            finally:
+                connection.close()  # elke thread heeft een eigen databaseverbinding
+
+        threads = [threading.Thread(target=place_order) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        self.assertEqual(sorted(results), ['ok', 'tekort'])
+        self.assertEqual(Order.objects.count(), 1)
+        stock.refresh_from_db()
+        self.assertEqual((stock.on_hand, stock.reserved), (1, 1))

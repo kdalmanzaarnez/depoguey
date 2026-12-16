@@ -8,6 +8,8 @@ from django.db import transaction
 from accounts.roles import ADMIN, EMPLOYEE
 from customers.models import Customer
 from inventory.models import Location, Product, Stock
+from orders.models import Order
+from orders.services import OrderService
 
 DEMO_USERS = [
     {'username': 'medewerker', 'first_name': 'Demo', 'last_name': 'Medewerker', 'role': EMPLOYEE, 'is_staff': False},
@@ -16,7 +18,10 @@ DEMO_USERS = [
 
 
 class Command(BaseCommand):
-    help = 'Zet demogebruikers terug naar hun beginstand en voegt demoproducten met beginvoorraad en demoklanten toe.'
+    help = (
+        'Zet demogebruikers terug naar hun beginstand en voegt demoproducten met beginvoorraad, '
+        'demoklanten en (in een lege database) demo-orders toe.'
+    )
 
     @transaction.atomic
     def handle(self, *args, **options):
@@ -63,13 +68,20 @@ class Command(BaseCommand):
                 'compatibility': 'PC', 'price': '24.95', 'is_active': False,
             },
         )
+        keyboard = self.product_with_stock(
+            'DEMO-KB-01', 'Mechanisch toetsenbord', Product.Category.KEYBOARD, 'PC', '89.95', [('B-01', 30)],
+        )
+        # Minimumvoorraad boven de beginvoorraad, zodat het dashboard een lage-voorraadmelding toont.
+        controller = self.product_with_stock(
+            'DEMO-CT-01', 'Draadloze controller', Product.Category.CONTROLLER, 'PS5', '64.95', [('B-02', 3)], min_stock=5,
+        )
         self.stdout.write('Demoproducten gereed.')
 
-        Customer.objects.get_or_create(
+        sanne, _ = Customer.objects.get_or_create(
             name='Sanne de Vries',
             defaults={'type': Customer.Type.CONSUMER, 'email': 'sanne@example.com', 'address': 'Kerkstraat 1, Utrecht'},
         )
-        Customer.objects.get_or_create(
+        gamehub, _ = Customer.objects.get_or_create(
             name='GameHub Rotterdam B.V.',
             defaults={
                 'type': Customer.Type.BUSINESS, 'email': 'inkoop@gamehub.example.com',
@@ -77,3 +89,38 @@ class Command(BaseCommand):
             },
         )
         self.stdout.write('Demoklanten gereed.')
+
+        # Demo-orders alleen in een lege database, anders verandert elke run de voorraad opnieuw.
+        if Order.objects.exists():
+            self.stdout.write('Er zijn al orders; demo-orders overgeslagen.')
+            return
+        admin = User.objects.get(username='admin')
+        medewerker = User.objects.get(username='medewerker')
+        SHIPPED = [Order.Status.PROCESSING, Order.Status.SHIPPED]
+        for customer, user, lines, steps in [
+            # Voorbeeld uit het plan: drie headsets en één headset, beide verzonden -> 4 verkochte stuks.
+            (sanne, medewerker, [(headset, 3)], SHIPPED),
+            (gamehub, admin, [(headset, 1), (controller, 1)], SHIPPED),
+            (gamehub, admin, [(keyboard, 5)], SHIPPED),
+            (sanne, medewerker, [(keyboard, 1)], [Order.Status.PROCESSING]),
+            (gamehub, medewerker, [(headset, 2)], []),
+        ]:
+            order = OrderService.create_order(customer, user, lines)
+            for status in steps:
+                order = OrderService.change_status(order, status)
+        self.stdout.write('Demo-orders gereed.')
+
+    @staticmethod
+    def product_with_stock(sku, name, category, compatibility, price, stock, min_stock=0):
+        product, created = Product.objects.get_or_create(
+            sku=sku,
+            defaults={
+                'name': name, 'category': category, 'compatibility': compatibility,
+                'price': price, 'min_stock': min_stock,
+            },
+        )
+        if created:
+            for code, quantity in stock:
+                location, _ = Location.objects.get_or_create(code=code)
+                Stock.objects.create(product=product, location=location, on_hand=quantity)
+        return product
