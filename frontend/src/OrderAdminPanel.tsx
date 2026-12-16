@@ -5,7 +5,7 @@ import OrderLinesEditor from './OrderLinesEditor'
 import { linesToPayload, type Line, type OrderDetail, type OrderStatus } from './orders'
 import type { ProductListItem } from './products'
 
-// Volgende stap per status (US-08). Annuleren komt met US-09.
+// Volgende stap per status (US-08).
 const NEXT_STEP: Partial<Record<OrderStatus, { status: OrderStatus; label: string; confirm?: string }>> = {
   new: { status: 'processing', label: 'In behandeling nemen' },
   processing: {
@@ -39,9 +39,9 @@ export default function OrderAdminPanel({ order, onChange }: { order: OrderDetai
     }
   }
 
-  function changeStatus() {
-    if (!next || (next.confirm && !window.confirm(next.confirm))) return
-    run(() => api<OrderDetail>(`/orders/${order.id}/status/`, { method: 'POST', body: { status: next.status } }))
+  function setStatus(status: OrderStatus, confirm?: string) {
+    if (confirm && !window.confirm(confirm)) return
+    run(() => api<OrderDetail>(`/orders/${order.id}/status/`, { method: 'POST', body: { status } }))
   }
 
   function startEditing() {
@@ -96,12 +96,21 @@ export default function OrderAdminPanel({ order, onChange }: { order: OrderDetai
           ) : (
             <Flex gap="3" wrap="wrap">
               {next && (
-                <Button onClick={changeStatus} loading={busy}>
+                <Button onClick={() => setStatus(next.status, next.confirm)} loading={busy}>
                   {next.label}
                 </Button>
               )}
               <Button variant="outline" onClick={startEditing} disabled={busy}>
                 Order aanpassen
+              </Button>
+              {/* US-09: de order blijft bestaan als Geannuleerd; de reservering komt vrij. */}
+              <Button
+                variant="outline"
+                colorPalette="red"
+                disabled={busy}
+                onClick={() => setStatus('cancelled', 'Order annuleren? De gereserveerde voorraad komt weer vrij. Dit kan niet ongedaan worden gemaakt.')}
+              >
+                Order annuleren
               </Button>
             </Flex>
           )}
