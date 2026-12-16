@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Box, Flex, Grid, Heading, Stack, Text } from '@chakra-ui/react'
+import { Box, Button, Dialog, Flex, Grid, Heading, Portal, Stack, Text } from '@chakra-ui/react'
 import type { LucideIcon } from 'lucide-react'
 import { riseIn, useCountUp } from './motion'
 
@@ -183,5 +183,56 @@ export function StatTile({
         </Text>
       )}
     </Stack>
+  )
+}
+
+/** Bevestigingsvenster in de huisstijl, als vervanging van window.confirm. */
+export function ConfirmDialog({
+  open,
+  title,
+  description,
+  confirmLabel,
+  danger = false,
+  busy = false,
+  onConfirm,
+  onClose,
+}: {
+  open: boolean
+  title: string
+  description: ReactNode
+  confirmLabel: string
+  danger?: boolean
+  busy?: boolean
+  onConfirm: () => void
+  onClose: () => void
+}) {
+  return (
+    <Dialog.Root open={open} onOpenChange={(details) => !details.open && onClose()} role="alertdialog" placement="center" motionPreset="slide-in-bottom">
+      <Portal>
+        <Dialog.Backdrop bg="blackAlpha.400" backdropFilter="blur(4px)" />
+        <Dialog.Positioner px="4">
+          <Dialog.Content rounded="3xl" p="2">
+            <Dialog.Header>
+              <Dialog.Title fontFamily="heading" fontSize="2xl" fontWeight="semibold">
+                {title}
+              </Dialog.Title>
+            </Dialog.Header>
+            <Dialog.Body>
+              <Text color="fg.muted">{description}</Text>
+            </Dialog.Body>
+            <Dialog.Footer>
+              <Dialog.ActionTrigger asChild>
+                <Button variant="ghost" disabled={busy}>
+                  Terug
+                </Button>
+              </Dialog.ActionTrigger>
+              <Button colorPalette={danger ? 'red' : 'brand'} loading={busy} onClick={onConfirm}>
+                {confirmLabel}
+              </Button>
+            </Dialog.Footer>
+          </Dialog.Content>
+        </Dialog.Positioner>
+      </Portal>
+    </Dialog.Root>
   )
 }

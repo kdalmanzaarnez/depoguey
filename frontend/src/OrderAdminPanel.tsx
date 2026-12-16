@@ -1,18 +1,35 @@
 import { useState, type FormEvent } from 'react'
-import { Alert, Button, Card, Flex, Heading, Spinner, Stack, Text } from '@chakra-ui/react'
+import { Alert, Button, Flex, Spinner, Stack, Text } from '@chakra-ui/react'
+import { Ban, PencilLine, PlayCircle, Truck } from 'lucide-react'
 import { api } from './api'
 import OrderLinesEditor from './OrderLinesEditor'
 import { linesToPayload, type Line, type OrderDetail, type OrderStatus } from './orders'
 import type { ProductListItem } from './products'
+import { ConfirmDialog, Panel } from './ui'
 
 // Volgende stap per status (US-08).
-const NEXT_STEP: Partial<Record<OrderStatus, { status: OrderStatus; label: string; confirm?: string }>> = {
-  new: { status: 'processing', label: 'In behandeling nemen' },
+const NEXT_STEP: Partial<Record<OrderStatus, { status: OrderStatus; label: string; icon: typeof Truck; confirm?: Confirm }>> = {
+  new: { status: 'processing', label: 'In behandeling nemen', icon: PlayCircle },
   processing: {
     status: 'shipped',
     label: 'Verzenden',
-    confirm: 'Order verzenden? De voorraad wordt definitief afgeboekt en de order kan daarna niet meer worden aangepast.',
+    icon: Truck,
+    confirm: {
+      title: 'Order verzenden?',
+      description: 'De voorraad wordt definitief afgeboekt en de order kan daarna niet meer worden aangepast.',
+      confirmLabel: 'Verzenden',
+    },
   },
+}
+
+type Confirm = { title: string; description: string; confirmLabel: string; danger?: boolean }
+
+// US-09: de order blijft bestaan als Geannuleerd; de reservering komt vrij.
+const CANCEL: Confirm = {
+  title: 'Order annuleren?',
+  description: 'De gereserveerde voorraad komt weer vrij. Dit kan niet ongedaan worden gemaakt.',
+  confirmLabel: 'Order annuleren',
+  danger: true,
 }
 
 // US-08: een admin past een order aan vóór verzending of zet de status een stap verder.
@@ -21,6 +38,8 @@ export default function OrderAdminPanel({ order, onChange }: { order: OrderDetai
   const [error, setError] = useState('')
   const [products, setProducts] = useState<ProductListItem[] | null>(null)
   const [lines, setLines] = useState<Line[] | null>(null)
+  // Openstaande bevestiging: welke status na 'Ja' wordt gezet en met welke tekst.
+  const [pending, setPending] = useState<{ status: OrderStatus; confirm: Confirm } | null>(null)
 
   const next = NEXT_STEP[order.status]
   const editable = order.status === 'new' || order.status === 'processing'
@@ -39,9 +58,13 @@ export default function OrderAdminPanel({ order, onChange }: { order: OrderDetai
     }
   }
 
-  function setStatus(status: OrderStatus, confirm?: string) {
-    if (confirm && !window.confirm(confirm)) return
-    run(() => api<OrderDetail>(`/orders/${order.id}/status/`, { method: 'POST', body: { status } }))
+  function setStatus(status: OrderStatus) {
+    run(() => api<OrderDetail>(`/orders/${order.id}/status/`, { method: 'POST', body: { status } })).then(() => setPending(null))
+  }
+
+  function request(status: OrderStatus, confirm?: Confirm) {
+    if (confirm) setPending({ status, confirm })
+    else setStatus(status)
   }
 
   function startEditing() {
@@ -61,14 +84,10 @@ export default function OrderAdminPanel({ order, onChange }: { order: OrderDetai
   const ownReserved = Object.fromEntries(order.lines.map((line) => [String(line.product), line.quantity]))
 
   return (
-    <Card.Root>
-      <Card.Header>
-        <Heading size="md">Beheer</Heading>
-      </Card.Header>
-      <Card.Body>
+    <Panel eyebrow="Beheer" title="Order verwerken" delay={2}>
         <Stack gap="4">
           {error && (
-            <Alert.Root status="error">
+            <Alert.Root status="error" rounded="xl">
               <Alert.Indicator />
               <Alert.Title>{error}</Alert.Title>
             </Alert.Root>
@@ -96,26 +115,30 @@ export default function OrderAdminPanel({ order, onChange }: { order: OrderDetai
           ) : (
             <Flex gap="3" wrap="wrap">
               {next && (
-                <Button onClick={() => setStatus(next.status, next.confirm)} loading={busy}>
-                  {next.label}
+                <Button onClick={() => request(next.status, next.confirm)} loading={busy && !pending}>
+                  <next.icon size={16} /> {next.label}
                 </Button>
               )}
               <Button variant="outline" onClick={startEditing} disabled={busy}>
-                Order aanpassen
+                <PencilLine size={16} /> Order aanpassen
               </Button>
-              {/* US-09: de order blijft bestaan als Geannuleerd; de reservering komt vrij. */}
-              <Button
-                variant="outline"
-                colorPalette="red"
-                disabled={busy}
-                onClick={() => setStatus('cancelled', 'Order annuleren? De gereserveerde voorraad komt weer vrij. Dit kan niet ongedaan worden gemaakt.')}
-              >
-                Order annuleren
+              <Button variant="ghost" colorPalette="red" ms={{ md: 'auto' }} disabled={busy} onClick={() => request('cancelled', CANCEL)}>
+                <Ban size={16} /> Order annuleren
               </Button>
             </Flex>
           )}
         </Stack>
-      </Card.Body>
-    </Card.Root>
+
+      <ConfirmDialog
+        open={pending !== null}
+        title={pending?.confirm.title ?? ''}
+        description={pending?.confirm.description ?? ''}
+        confirmLabel={pending?.confirm.confirmLabel ?? ''}
+        danger={pending?.confirm.danger}
+        busy={busy}
+        onConfirm={() => pending && setStatus(pending.status)}
+        onClose={() => setPending(null)}
+      />
+    </Panel>
   )
 }
