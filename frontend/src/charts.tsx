@@ -1,6 +1,6 @@
 import { Box, Flex, Stack, Text } from '@chakra-ui/react'
 
-// Eenvoudige grafieken zonder extra bibliotheek. Eén reeks in de merkkleur (#3b30c4, gevalideerd op wit),
+// Eenvoudige grafieken zonder extra bibliotheek. Eén reeks in de merkkleur (brand.500 #00897b, gevalideerd op wit),
 // recessieve rasterlijnen en een tooltip per staaf; de waarde staat ook in de aria-label.
 
 // Hele getallen op de as: de bovengrens is een veelvoud van 4, zodat elke rasterlijn een heel getal is.
@@ -40,7 +40,7 @@ export function BarChart({ data, unit }: { data: { label: string; short?: string
             />
           ))}
           <Flex position="absolute" inset="0" align="end" gap="2" px="2">
-            {data.map((d) => (
+            {data.map((d, index) => (
               <Flex key={d.label} flex="1" h="full" align="end" justify="center" className="group" position="relative">
                 {/* Tooltip bij hover of focus; het raakvlak is de hele kolom, niet alleen de staaf. */}
                 <Box
@@ -68,10 +68,13 @@ export function BarChart({ data, unit }: { data: { label: string; short?: string
                   maxW="10"
                   h={`${(d.value / max) * 100}%`}
                   minH={d.value > 0 ? '2px' : '0'}
-                  bg="brand.600"
-                  roundedTop="sm"
+                  bg="brand.500"
+                  roundedTop="md"
+                  transformOrigin="bottom"
+                  animation="grow-y 700ms cubic-bezier(0.22, 1, 0.36, 1) both"
+                  animationDelay={`${200 + index * 60}ms`}
                   transition="background 150ms"
-                  _groupHover={{ bg: 'brand.500' }}
+                  _groupHover={{ bg: 'brand.600' }}
                   _focusVisible={{ outline: '2px solid', outlineColor: 'brand.focusRing', outlineOffset: '2px' }}
                 />
               </Flex>
@@ -101,7 +104,7 @@ export function MeterList({ rows }: { rows: { label: string; value: number }[] }
   const total = rows.reduce((sum, row) => sum + row.value, 0)
   return (
     <Stack gap="4">
-      {rows.map((row) => {
+      {rows.map((row, index) => {
         const share = total ? row.value / total : 0
         return (
           <Stack key={row.label} gap="1.5">
@@ -115,7 +118,15 @@ export function MeterList({ rows }: { rows: { label: string; value: number }[] }
               </Flex>
             </Flex>
             <Box h="2" bg="brand.subtle" rounded="full" overflow="hidden">
-              <Box h="full" w={`${share * 100}%`} bg="brand.600" rounded="full" />
+              <Box
+                h="full"
+                w={`${share * 100}%`}
+                bg="brand.500"
+                rounded="full"
+                transformOrigin="left"
+                animation="grow-x 800ms cubic-bezier(0.22, 1, 0.36, 1) both"
+                animationDelay={`${250 + index * 80}ms`}
+              />
             </Box>
           </Stack>
         )

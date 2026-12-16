@@ -1,34 +1,20 @@
 import type { ReactNode } from 'react'
 import { Box, Flex, Grid, Heading, Stack, Text } from '@chakra-ui/react'
+import type { LucideIcon } from 'lucide-react'
+import { riseIn, useCountUp } from './motion'
 
-// Gedeelde bouwstenen voor de huisstijl: paginakop, paneel met kleine kapitalen en KPI-tegels.
+// Gedeelde bouwstenen voor de "Lagoon"-stijl: serif paginakop, zachte panelen die binnenschuiven,
+// KPI-tegels die optellen. Alle beweging valt weg bij prefers-reduced-motion (zie theme.ts).
 
-// Een 'P' van pixels met een losse limoen pixel: het eigen beeldmerk van PixelDepot.
-const LOGO_PIXELS = [
-  [0, 0], [1, 0], [2, 0],
-  [0, 1], [3, 1],
-  [0, 2], [1, 2], [2, 2],
-  [0, 3],
-  [0, 4],
-]
-
-export function PixelLogo({ size = 28 }: { size?: number }) {
+export function Logo({ size = 36 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 30 30" aria-hidden>
-      <rect width="30" height="30" rx="7" fill="#5530e0" />
-      {LOGO_PIXELS.map(([x, y]) => (
-        <rect key={`${x}-${y}`} x={7 + x * 4} y={5 + y * 4} width="3.4" height="3.4" rx="0.6" fill="white" />
-      ))}
-      <rect x={19} y={21} width="3.4" height="3.4" rx="0.6" fill="#c6f432" />
+    <svg width={size} height={size} viewBox="0 0 36 36" aria-hidden>
+      <rect width="36" height="36" rx="11" fill="#00796b" />
+      {/* Doos met deksel: het magazijn, met een koraal stip als 'nieuwe order'. */}
+      <path d="M10 15l8-4 8 4v8l-8 4-8-4z" fill="none" stroke="white" strokeWidth="2" strokeLinejoin="round" />
+      <path d="M10 15l8 4 8-4M18 19v8" fill="none" stroke="white" strokeWidth="2" strokeLinejoin="round" />
+      <circle cx="27" cy="9" r="3.5" fill="#fb7c5c" />
     </svg>
-  )
-}
-
-export function Eyebrow({ children }: { children: ReactNode }) {
-  return (
-    <Text fontFamily="mono" fontSize="2xs" fontWeight="medium" letterSpacing="wider" textTransform="uppercase" color="fg.muted">
-      {children}
-    </Text>
   )
 }
 
@@ -44,15 +30,19 @@ export function PageHeader({
   badge?: ReactNode
 }) {
   return (
-    <Flex justify="space-between" align={{ base: 'start', md: 'center' }} gap="4" wrap="wrap">
-      <Stack gap="1">
+    <Flex justify="space-between" align={{ base: 'start', md: 'end' }} gap="4" wrap="wrap" {...riseIn(0)}>
+      <Stack gap="2">
         <Flex align="center" gap="3" wrap="wrap">
-          <Heading as="h1" size="2xl" fontWeight="semibold" letterSpacing="tight">
+          <Heading as="h1" fontSize={{ base: '3xl', md: '4xl' }} fontWeight="semibold" letterSpacing="-0.02em" lineHeight="1.1">
             {title}
           </Heading>
           {badge}
         </Flex>
-        {subtitle && <Text color="fg.muted">{subtitle}</Text>}
+        {subtitle && (
+          <Text color="fg.muted" fontSize={{ base: 'sm', md: 'md' }}>
+            {subtitle}
+          </Text>
+        )}
       </Stack>
       {actions && (
         <Flex gap="2" wrap="wrap">
@@ -69,6 +59,8 @@ export function Panel({
   actions,
   children,
   flush = false,
+  delay = 1,
+  span = false,
 }: {
   eyebrow?: ReactNode
   title?: ReactNode
@@ -76,16 +68,35 @@ export function Panel({
   children: ReactNode
   /** Zonder binnenmarge, voor tabellen die tot de rand lopen. */
   flush?: boolean
+  /** Positie in de binnenkomst-cascade. */
+  delay?: number
+  /** Over twee kolommen op middelgrote schermen (bento-raster). */
+  span?: boolean
 }) {
   const hasHeader = eyebrow || title || actions
   return (
-    <Box bg="bg.panel" borderWidth="1px" borderColor="border" rounded="xl" overflow="hidden">
+    <Flex
+      direction="column"
+      h="full"
+      gridColumn={span ? { md: 'span 2', xl: 'auto' } : undefined}
+      bg="white"
+      rounded="3xl"
+      overflow="hidden"
+      boxShadow="0 1px 2px rgba(28, 25, 23, 0.04), 0 8px 24px -12px rgba(28, 25, 23, 0.12)"
+      transition="box-shadow 250ms, transform 250ms cubic-bezier(0.22, 1, 0.36, 1)"
+      _hover={{ boxShadow: '0 1px 2px rgba(28, 25, 23, 0.05), 0 16px 32px -14px rgba(28, 25, 23, 0.18)' }}
+      {...riseIn(delay)}
+    >
       {hasHeader && (
-        <Flex justify="space-between" align="center" gap="3" px="6" pt="5" pb={flush ? '4' : '0'} wrap="wrap">
+        <Flex justify="space-between" align="center" gap="3" px="6" pt="6" pb={flush ? '5' : '0'} wrap="wrap">
           <Stack gap="1">
-            {eyebrow && <Eyebrow>{eyebrow}</Eyebrow>}
+            {eyebrow && (
+              <Text fontSize="xs" fontWeight="semibold" color="coral.fg">
+                {eyebrow}
+              </Text>
+            )}
             {title && (
-              <Heading as="h2" size="md" fontWeight="semibold">
+              <Heading as="h2" fontSize="xl" fontWeight="semibold" letterSpacing="-0.01em">
                 {title}
               </Heading>
             )}
@@ -93,36 +104,78 @@ export function Panel({
           {actions}
         </Flex>
       )}
-      <Box p={flush ? '0' : '6'} borderTopWidth={flush && hasHeader ? '1px' : '0'} borderColor="border">
+      <Box p={flush ? '0' : '6'} flex="1">
         {children}
       </Box>
-    </Box>
+    </Flex>
   )
 }
 
-/** Een rij KPI-tegels in één paneel met dunne scheidingslijnen; op mobiel twee per rij. */
+/** KPI-tegels als losse kaarten; twee per rij op mobiel, vier op desktop. */
 export function StatRow({ children }: { children: ReactNode }) {
   return (
-    <Grid
-      templateColumns={{ base: 'repeat(2, 1fr)', lg: 'repeat(4, 1fr)' }}
-      gap="px"
-      bg="border"
-      borderWidth="1px"
-      borderColor="border"
-      rounded="xl"
-      overflow="hidden"
-    >
+    <Grid templateColumns={{ base: 'repeat(2, 1fr)', lg: 'repeat(4, 1fr)' }} gap={{ base: '3', md: '5' }}>
       {children}
     </Grid>
   )
 }
 
-export function StatTile({ label, value, hint }: { label: string; value: ReactNode; hint?: ReactNode }) {
+export function StatTile({
+  label,
+  value,
+  hint,
+  icon: Icon,
+  tone = 'brand',
+  delay = 1,
+  active = false,
+  onClick,
+}: {
+  label: string
+  value: number | ReactNode
+  hint?: ReactNode
+  icon?: LucideIcon
+  tone?: 'brand' | 'coral'
+  delay?: number
+  /** Geselecteerd als filter (alleen bij klikbare tegels). */
+  active?: boolean
+  onClick?: () => void
+}) {
+  const counted = useCountUp(typeof value === 'number' ? value : 0)
   return (
-    <Stack gap="2" px={{ base: '4', md: '6' }} py="5" bg="bg.panel">
-      <Eyebrow>{label}</Eyebrow>
-      <Text as="div" fontSize={{ base: '2xl', md: '3xl' }} fontWeight="bold" letterSpacing="tight" lineHeight="1">
-        {value}
+    <Stack
+      {...(onClick && { as: 'button', type: 'button', onClick, 'aria-pressed': active, textAlign: 'start', cursor: 'pointer' })}
+      gap="3"
+      p={{ base: '4', md: '6' }}
+      bg="white"
+      rounded="3xl"
+      outline={active ? '2px solid' : undefined}
+      outlineColor="brand.500"
+      _focusVisible={{ outline: '2px solid', outlineColor: 'brand.focusRing', outlineOffset: '2px' }}
+      boxShadow="0 1px 2px rgba(28, 25, 23, 0.04), 0 8px 24px -12px rgba(28, 25, 23, 0.12)"
+      transition="transform 250ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 250ms"
+      _hover={{ transform: 'translateY(-3px)', boxShadow: '0 1px 2px rgba(28, 25, 23, 0.05), 0 18px 36px -16px rgba(28, 25, 23, 0.2)' }}
+      {...riseIn(delay)}
+    >
+      <Flex justify="space-between" align="center" gap="2">
+        <Text fontSize="sm" color="fg.muted" fontWeight="medium">
+          {label}
+        </Text>
+        {Icon && (
+          <Flex
+            align="center"
+            justify="center"
+            boxSize="9"
+            rounded="full"
+            bg={tone === 'coral' ? 'coral.subtle' : 'brand.subtle'}
+            color={tone === 'coral' ? 'coral.fg' : 'brand.fg'}
+            flexShrink={0}
+          >
+            <Icon size={18} aria-hidden />
+          </Flex>
+        )}
+      </Flex>
+      <Text as="div" fontFamily="heading" fontSize={{ base: '3xl', md: '4xl' }} fontWeight="semibold" lineHeight="1">
+        {typeof value === 'number' ? counted : value}
       </Text>
       {hint && (
         <Text fontSize="xs" color="fg.muted">
