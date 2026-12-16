@@ -17,8 +17,9 @@ import {
   Text,
 } from '@chakra-ui/react'
 import { api } from './api'
-import { Plus } from 'lucide-react'
-import { PageHeader } from './ui'
+import { Boxes, CircleCheck, PackageX, Plus, Warehouse } from 'lucide-react'
+import { PageHeader, StatRow, StatTile } from './ui'
+import { useFetch } from './useFetch'
 import { useAuth } from './auth'
 import ProductForm from './ProductForm'
 import {
@@ -89,6 +90,9 @@ export default function ProductsPage() {
   const error = loading ? '' : result.error
   const hasFilters = Boolean(search || category || active)
   const isAdmin = user?.role === 'admin'
+  // Kerncijfers over het hele assortiment, los van de filters.
+  const all = useFetch<ProductListItem[]>('/products/')
+  const soldOut = all?.filter((product) => product.is_active && product.available === 0).length ?? 0
 
   async function handleCreate(payload: ProductPayload) {
     const created = await api<ProductDetail>('/products/', {
@@ -112,6 +116,28 @@ export default function ProductsPage() {
           )
         }
       />
+
+      {all && (
+        <StatRow>
+          <StatTile label="Producten" value={all.length} hint="In het assortiment" icon={Boxes} delay={1} />
+          <StatTile label="Actief" value={all.filter((product) => product.is_active).length} hint="Te bestellen" icon={CircleCheck} delay={2} />
+          <StatTile
+            label="Uitverkocht"
+            value={soldOut}
+            hint="Actief, maar niets beschikbaar"
+            icon={PackageX}
+            tone={soldOut ? 'coral' : 'brand'}
+            delay={3}
+          />
+          <StatTile
+            label="Stuks beschikbaar"
+            value={all.reduce((sum, product) => sum + product.available, 0)}
+            hint="Over alle vakken"
+            icon={Warehouse}
+            delay={4}
+          />
+        </StatRow>
+      )}
 
       {isAdmin && showCreateForm && (
         <ProductForm

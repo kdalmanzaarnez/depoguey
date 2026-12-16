@@ -17,9 +17,10 @@ import {
   Text,
 } from '@chakra-ui/react'
 import { api } from './api'
-import { Plus } from 'lucide-react'
-import { PageHeader } from './ui'
-import { ORDER_STATUSES, formatDate, statusInfo, type OrderListItem } from './orders'
+import { Ban, Clock, PackageCheck, Plus, Sparkles } from 'lucide-react'
+import { PageHeader, StatRow, StatTile } from './ui'
+import { useFetch } from './useFetch'
+import { ORDER_STATUSES, formatDate, statusInfo, type OrderListItem, type OrderStatus } from './orders'
 
 // US-06: orders zoeken op klant of ordernummer en filteren op status.
 export default function OrdersPage() {
@@ -59,6 +60,15 @@ export default function OrdersPage() {
     return () => controller.abort()
   }, [queryString])
 
+  // Aantallen per status over alle orders; een klik op een tegel zet het statusfilter aan of uit.
+  const counts = useFetch<{ status_counts: { status: OrderStatus; count: number }[] }>('/dashboard/')
+  const STATUS_TILES = [
+    { status: 'new', label: 'Nieuw', hint: 'Wachten op verwerking', icon: Sparkles },
+    { status: 'processing', label: 'In verwerking', hint: 'Nog niet verzonden', icon: Clock },
+    { status: 'shipped', label: 'Verzonden', hint: 'Afgerond', icon: PackageCheck },
+    { status: 'cancelled', label: 'Geannuleerd', hint: 'Voorraad vrijgegeven', icon: Ban },
+  ] as const
+
   const loading = result?.query !== queryString
   const orders = loading ? [] : result.orders
   const error = loading ? '' : result.error
@@ -76,6 +86,23 @@ export default function OrdersPage() {
           </Button>
         }
       />
+
+      {counts && (
+        <StatRow>
+          {STATUS_TILES.map((tile, index) => (
+            <StatTile
+              key={tile.status}
+              label={tile.label}
+              value={counts.status_counts.find((row) => row.status === tile.status)?.count ?? 0}
+              hint={status === tile.status ? 'Filter actief · klik om te wissen' : tile.hint}
+              icon={tile.icon}
+              delay={index + 1}
+              active={status === tile.status}
+              onClick={() => updateFilter('status', status === tile.status ? '' : tile.status)}
+            />
+          ))}
+        </StatRow>
+      )}
 
       <Card.Root>
         <Card.Body>

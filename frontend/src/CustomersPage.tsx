@@ -15,8 +15,9 @@ import {
   Text,
 } from '@chakra-ui/react'
 import { api } from './api'
-import { Plus } from 'lucide-react'
-import { PageHeader } from './ui'
+import { Building2, Mail, Plus, User, Users } from 'lucide-react'
+import { PageHeader, StatRow, StatTile } from './ui'
+import { useFetch } from './useFetch'
 import { CUSTOMER_TYPE_LABELS, type Customer } from './customers'
 
 export default function CustomersPage() {
@@ -49,6 +50,9 @@ export default function CustomersPage() {
   const customers = loading ? [] : result.customers
   const error = loading ? '' : result.error
 
+  // Kerncijfers over alle klanten, los van de zoekterm.
+  const all = useFetch<Customer[]>('/customers/')
+
   return (
     <Stack gap="6">
       <PageHeader
@@ -62,6 +66,15 @@ export default function CustomersPage() {
           </Button>
         }
       />
+
+      {all && (
+        <StatRow>
+          <StatTile label="Klanten" value={all.length} hint="Totaal in het systeem" icon={Users} delay={1} />
+          <StatTile label="Zakelijk" value={all.filter((c) => c.type === 'business').length} hint="Bedrijven" icon={Building2} delay={2} />
+          <StatTile label="Consument" value={all.filter((c) => c.type === 'consumer').length} hint="Particulieren" icon={User} delay={3} />
+          <StatTile label="Met e-mailadres" value={all.filter((c) => c.email).length} hint="Bereikbaar per mail" icon={Mail} delay={4} />
+        </StatRow>
+      )}
 
       <Card.Root>
         <Card.Body>
