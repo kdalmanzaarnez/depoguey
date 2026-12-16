@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
-import { Alert, Button, Card, Center, Field, Heading, Input, Stack } from '@chakra-ui/react'
+import { Alert, Box, Button, Card, Center, Field, Heading, Input, Stack, Text } from '@chakra-ui/react'
+import { PixelLogo } from './ui'
 import { useAuth } from './auth'
 
 export default function LoginPage() {
@@ -29,11 +30,36 @@ export default function LoginPage() {
   }
 
   return (
-    <Center minH="100vh" bg="bg.muted" px="4">
-      <Card.Root as="form" onSubmit={submit} w="full" maxW="sm">
-        <Card.Body>
-          <Stack gap="4">
-            <Heading size="lg">PixelDepot WMS</Heading>
+    <Center
+      minH="100vh"
+      bg="ink"
+      px="4"
+      position="relative"
+      overflow="hidden"
+      backgroundImage="radial-gradient(circle, rgba(198, 244, 50, 0.12) 1px, transparent 1px)"
+      backgroundSize="20px 20px"
+    >
+      {/* Zachte gloed achter het formulier, in de merkkleuren. */}
+      <Box
+        position="absolute"
+        boxSize="40rem"
+        rounded="full"
+        bgGradient="radial-gradient(circle, {colors.brand.800} 0%, transparent 65%)"
+        opacity="0.6"
+        aria-hidden
+      />
+      <Card.Root as="form" onSubmit={submit} w="full" maxW="sm" position="relative" boxShadow="2xl">
+        <Card.Body p="8">
+          <Stack gap="5">
+            <Stack gap="3" mb="2">
+              <PixelLogo size={40} />
+              <Heading size="xl" fontWeight="semibold" letterSpacing="tight">
+                Inloggen bij PixelDepot
+              </Heading>
+              <Text color="fg.muted" fontFamily="mono" fontSize="xs" textTransform="uppercase" letterSpacing="wider">
+                Warehouse Management System
+              </Text>
+            </Stack>
             {error && (
               <Alert.Root status="error">
                 <Alert.Indicator />
@@ -53,7 +79,7 @@ export default function LoginPage() {
                 onChange={(e) => setPassword(e.target.value)}
               />
             </Field.Root>
-            <Button type="submit" loading={busy}>
+            <Button type="submit" loading={busy} size="lg" mt="2">
               Inloggen
             </Button>
           </Stack>
