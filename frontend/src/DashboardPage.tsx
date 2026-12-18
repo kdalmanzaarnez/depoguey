@@ -109,7 +109,7 @@ export default function DashboardPage() {
           value={low_stock.count}
           hint={low_stock.count ? 'Producten op of onder minimum' : 'Alles voldoende op voorraad'}
           icon={AlertTriangle}
-          tone={low_stock.count ? 'coral' : 'brand'}
+          tone={low_stock.count ? 'accent' : 'brand'}
           delay={4}
         />
       </StatRow>
@@ -241,7 +241,7 @@ export default function DashboardPage() {
                     <Link asChild color="brand.fg">
                       <RouterLink to={`/products/${product.id}`}>{product.name}</RouterLink>
                     </Link>
-                    <Text color={product.available === 0 ? 'red.700' : 'coral.fg'} fontWeight="medium">
+                    <Text color={product.available === 0 ? 'red.700' : 'accent.fg'} fontWeight="medium">
                       {product.available} beschikbaar (min. {product.min_stock})
                     </Text>
                   </Flex>

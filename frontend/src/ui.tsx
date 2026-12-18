@@ -3,19 +3,12 @@ import { Box, Button, Dialog, Flex, Grid, Heading, Portal, Stack, Text } from '@
 import type { LucideIcon } from 'lucide-react'
 import { riseIn, useCountUp } from './motion'
 
-// Gedeelde bouwstenen voor de "Lagoon"-stijl: serif paginakop, zachte panelen die binnenschuiven,
+// Gedeelde bouwstenen voor de huisstijl: serif paginakop, zachte panelen die binnenschuiven,
 // KPI-tegels die optellen. Alle beweging valt weg bij prefers-reduced-motion (zie theme.ts).
 
+/** Doos met snor en hoed; hetzelfde bestand als het icoon in het browsertabblad. */
 export function Logo({ size = 36 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 36 36" aria-hidden>
-      <rect width="36" height="36" rx="11" fill="#00796b" />
-      {/* Doos met deksel: het magazijn, met een koraal stip als 'nieuwe order'. */}
-      <path d="M10 15l8-4 8 4v8l-8 4-8-4z" fill="none" stroke="white" strokeWidth="2" strokeLinejoin="round" />
-      <path d="M10 15l8 4 8-4M18 19v8" fill="none" stroke="white" strokeWidth="2" strokeLinejoin="round" />
-      <circle cx="27" cy="9" r="3.5" fill="#fb7c5c" />
-    </svg>
-  )
+  return <img src="/favicon.svg" width={size} height={size} alt="" />
 }
 
 export function PageHeader({
@@ -91,7 +84,7 @@ export function Panel({
         <Flex justify="space-between" align="center" gap="3" px="6" pt="6" pb={flush ? '5' : '0'} wrap="wrap">
           <Stack gap="1">
             {eyebrow && (
-              <Text fontSize="xs" fontWeight="semibold" color="coral.fg">
+              <Text fontSize="xs" fontWeight="semibold" color="accent.fg">
                 {eyebrow}
               </Text>
             )}
@@ -134,7 +127,7 @@ export function StatTile({
   value: number | ReactNode
   hint?: ReactNode
   icon?: LucideIcon
-  tone?: 'brand' | 'coral'
+  tone?: 'brand' | 'accent'
   delay?: number
   /** Geselecteerd als filter (alleen bij klikbare tegels). */
   active?: boolean
@@ -166,8 +159,8 @@ export function StatTile({
             justify="center"
             boxSize="9"
             rounded="full"
-            bg={tone === 'coral' ? 'coral.subtle' : 'brand.subtle'}
-            color={tone === 'coral' ? 'coral.fg' : 'brand.fg'}
+            bg={tone === 'accent' ? 'accent.subtle' : 'brand.subtle'}
+            color={tone === 'accent' ? 'accent.fg' : 'brand.fg'}
             flexShrink={0}
           >
             <Icon size={18} aria-hidden />

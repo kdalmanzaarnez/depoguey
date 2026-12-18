@@ -1,10 +1,9 @@
 import { createSystem, defaultConfig, defineConfig } from '@chakra-ui/react'
 import { cardAnatomy, tableAnatomy } from '@chakra-ui/react/anatomy'
 
-// PixelDepot "Lagoon": warm zandkleurig canvas, zachte witte panelen, teal als merkkleur,
-// koraal als accent, serif koppen en rustige animaties (uit bij prefers-reduced-motion).
-// Contrast gecontroleerd: brand.600 met witte tekst 5,3:1, brand.700 op wit 6,8:1,
-// fg.muted op canvas 5,3:1, coral.fg op canvas 4,7:1; grafiekkleur brand.500 haalt alle checks.
+// PixelDepot: groen (#006847) als merkkleur, rood (#ce1126) als accent en een bijna wit canvas, met serif koppen en rustige animaties (uit bij prefers-reduced-motion).
+// Contrast gecontroleerd: brand.600 met witte tekst 6,8:1, brand.700 op wit 8,6:1,
+// fg.muted op canvas 5,5:1, accent.fg op canvas 6,3:1; grafiekkleur brand.500 op wit 4,9:1.
 const config = defineConfig({
   globalCss: {
     html: { colorPalette: 'brand' },
@@ -34,28 +33,28 @@ const config = defineConfig({
     tokens: {
       colors: {
         brand: {
-          50: { value: '#ecfdf9' },
-          100: { value: '#c8f4ea' },
-          200: { value: '#96e6d6' },
-          300: { value: '#5ccfbe' },
-          400: { value: '#26b3a2' },
-          500: { value: '#00897b' },
-          600: { value: '#00796b' },
-          700: { value: '#0f6660' },
-          800: { value: '#11514d' },
-          900: { value: '#123f3c' },
-          950: { value: '#062624' },
+          50: { value: '#eaf7f1' },
+          100: { value: '#cdeedf' },
+          200: { value: '#9bdcc0' },
+          300: { value: '#5cc29a' },
+          400: { value: '#1f9d72' },
+          500: { value: '#00805a' },
+          600: { value: '#006847' },
+          700: { value: '#00573b' },
+          800: { value: '#064732' },
+          900: { value: '#083a2a' },
+          950: { value: '#03231a' },
         },
-        coral: {
-          100: { value: '#ffe4dc' },
-          400: { value: '#fb7c5c' },
-          700: { value: '#c2410c' },
+        accent: {
+          100: { value: '#fde3e6' },
+          400: { value: '#ce1126' },
+          700: { value: '#b80f22' },
         },
         sand: {
-          50: { value: '#fbf9f6' },
-          100: { value: '#f7f3ee' },
-          200: { value: '#ece5dc' },
-          300: { value: '#ddd3c6' },
+          50: { value: '#fcfbfa' },
+          100: { value: '#faf9f7' },
+          200: { value: '#e9e6e1' },
+          300: { value: '#d8d3cc' },
         },
       },
       fonts: {
@@ -77,10 +76,10 @@ const config = defineConfig({
           emphasized: { value: '{colors.brand.200}' },
           focusRing: { value: '{colors.brand.500}' },
         },
-        coral: {
-          fg: { value: '{colors.coral.700}' },
-          subtle: { value: '{colors.coral.100}' },
-          solid: { value: '{colors.coral.400}' },
+        accent: {
+          fg: { value: '{colors.accent.700}' },
+          subtle: { value: '{colors.accent.100}' },
+          solid: { value: '{colors.accent.400}' },
         },
         bg: {
           canvas: { value: '{colors.sand.100}' },

@@ -113,7 +113,7 @@ export default function LoginPage() {
             size="lg"
             rounded="xl"
             transition="transform 200ms, box-shadow 200ms"
-            _hover={{ transform: 'translateY(-1px)', boxShadow: '0 10px 24px -10px rgba(0, 121, 107, 0.7)' }}
+            _hover={{ transform: 'translateY(-1px)', boxShadow: '0 10px 24px -10px rgba(0, 104, 71, 0.7)' }}
           >
             Inloggen
           </Button>

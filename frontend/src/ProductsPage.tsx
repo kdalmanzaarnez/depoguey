@@ -126,7 +126,7 @@ export default function ProductsPage() {
             value={soldOut}
             hint="Actief, maar niets beschikbaar"
             icon={PackageX}
-            tone={soldOut ? 'coral' : 'brand'}
+            tone={soldOut ? 'accent' : 'brand'}
             delay={3}
           />
           <StatTile
