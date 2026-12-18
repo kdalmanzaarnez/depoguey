@@ -6,13 +6,13 @@ import {
   Card,
   Center,
   Field,
-  Heading,
   Link,
   NativeSelect,
   Spinner,
   Stack,
 } from '@chakra-ui/react'
 import { api } from './api'
+import { PageHeader } from './ui'
 import type { Customer } from './customers'
 import type { ProductListItem } from './products'
 import OrderLinesEditor from './OrderLinesEditor'
@@ -73,17 +73,17 @@ export default function OrderFormPage() {
 
   return (
     <Stack gap="6">
-      <Link asChild color="blue.600" fontSize="sm" alignSelf="flex-start">
+      <Link asChild color="brand.fg" fontSize="sm" alignSelf="flex-start">
         <RouterLink to="/orders">← Terug naar orders</RouterLink>
       </Link>
-      <Heading size="xl">Nieuwe order</Heading>
+      <PageHeader title="Nieuwe order" subtitle="Kies een klant en voeg een of meer producten toe." />
 
       {created && (
         <Alert.Root status="success">
           <Alert.Indicator />
           <Alert.Title>
             Order{' '}
-            <Link asChild color="blue.600">
+            <Link asChild color="brand.fg">
               <RouterLink to={`/orders/${created.id}`}>{created.order_number}</RouterLink>
             </Link>{' '}
             voor {created.customer_name} is opgeslagen. De voorraad is gereserveerd.

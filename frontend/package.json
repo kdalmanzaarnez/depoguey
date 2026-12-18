@@ -12,6 +12,7 @@
   "dependencies": {
     "@chakra-ui/react": "^3.38.0",
     "@emotion/react": "^11.14.0",
+    "lucide-react": "^1.93.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router": "^7.18.7"

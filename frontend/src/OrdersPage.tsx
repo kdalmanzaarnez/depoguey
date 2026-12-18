@@ -8,7 +8,6 @@ import {
   Center,
   Field,
   Flex,
-  Heading,
   Input,
   Link,
   NativeSelect,
@@ -18,7 +17,10 @@ import {
   Text,
 } from '@chakra-ui/react'
 import { api } from './api'
-import { ORDER_STATUSES, formatDate, statusInfo, type OrderListItem } from './orders'
+import { Ban, Clock, PackageCheck, Plus, Sparkles } from 'lucide-react'
+import { PageHeader, StatRow, StatTile } from './ui'
+import { useFetch } from './useFetch'
+import { ORDER_STATUSES, formatDate, statusInfo, type OrderListItem, type OrderStatus } from './orders'
 
 // US-06: orders zoeken op klant of ordernummer en filteren op status.
 export default function OrdersPage() {
@@ -58,18 +60,49 @@ export default function OrdersPage() {
     return () => controller.abort()
   }, [queryString])
 
+  // Aantallen per status over alle orders; een klik op een tegel zet het statusfilter aan of uit.
+  const counts = useFetch<{ status_counts: { status: OrderStatus; count: number }[] }>('/dashboard/')
+  const STATUS_TILES = [
+    { status: 'new', label: 'Nieuw', hint: 'Wachten op verwerking', icon: Sparkles },
+    { status: 'processing', label: 'In verwerking', hint: 'Nog niet verzonden', icon: Clock },
+    { status: 'shipped', label: 'Verzonden', hint: 'Afgerond', icon: PackageCheck },
+    { status: 'cancelled', label: 'Geannuleerd', hint: 'Voorraad vrijgegeven', icon: Ban },
+  ] as const
+
   const loading = result?.query !== queryString
   const orders = loading ? [] : result.orders
   const error = loading ? '' : result.error
 
   return (
     <Stack gap="6">
-      <Flex justify="space-between" align="center" gap="4" wrap="wrap">
-        <Heading size="xl">Orders</Heading>
-        <Button asChild>
-          <RouterLink to="/orders/new">Nieuwe order</RouterLink>
-        </Button>
-      </Flex>
+      <PageHeader
+        title="Orders"
+        subtitle="Zoek op klant of ordernummer en filter op status."
+        actions={
+          <Button asChild size="sm">
+            <RouterLink to="/orders/new">
+              <Plus size={16} /> Nieuwe order
+            </RouterLink>
+          </Button>
+        }
+      />
+
+      {counts && (
+        <StatRow>
+          {STATUS_TILES.map((tile, index) => (
+            <StatTile
+              key={tile.status}
+              label={tile.label}
+              value={counts.status_counts.find((row) => row.status === tile.status)?.count ?? 0}
+              hint={status === tile.status ? 'Filter actief · klik om te wissen' : tile.hint}
+              icon={tile.icon}
+              delay={index + 1}
+              active={status === tile.status}
+              onClick={() => updateFilter('status', status === tile.status ? '' : tile.status)}
+            />
+          ))}
+        </StatRow>
+      )}
 
       <Card.Root>
         <Card.Body>
@@ -129,7 +162,7 @@ export default function OrdersPage() {
                   <Table.Row>
                     <Table.ColumnHeader>Ordernummer</Table.ColumnHeader>
                     <Table.ColumnHeader>Klant</Table.ColumnHeader>
-                    <Table.ColumnHeader>Datum</Table.ColumnHeader>
+                    <Table.ColumnHeader hideBelow="md">Datum</Table.ColumnHeader>
                     <Table.ColumnHeader>Status</Table.ColumnHeader>
                   </Table.Row>
                 </Table.Header>
@@ -139,12 +172,12 @@ export default function OrdersPage() {
                     return (
                       <Table.Row key={order.id}>
                         <Table.Cell fontFamily="mono" fontWeight="medium">
-                          <Link asChild color="blue.600">
+                          <Link asChild color="brand.fg">
                             <RouterLink to={`/orders/${order.id}`}>{order.order_number}</RouterLink>
                           </Link>
                         </Table.Cell>
-                        <Table.Cell>{order.customer_name}</Table.Cell>
-                        <Table.Cell>{formatDate(order.created_at)}</Table.Cell>
+                        <Table.Cell whiteSpace="normal">{order.customer_name}</Table.Cell>
+                        <Table.Cell hideBelow="md">{formatDate(order.created_at)}</Table.Cell>
                         <Table.Cell>
                           <Badge colorPalette={info.color}>{info.label}</Badge>
                         </Table.Cell>

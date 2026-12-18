@@ -1,3 +1,4 @@
+import { PageHeader } from './ui'
 import { useEffect, useState } from 'react'
 import { Link as RouterLink, useParams } from 'react-router'
 import {
@@ -71,7 +72,7 @@ export default function OrderDetailPage() {
 
   return (
     <Stack gap="6">
-      <Link asChild color="blue.600" fontSize="sm" alignSelf="flex-start">
+      <Link asChild color="brand.fg" fontSize="sm" alignSelf="flex-start">
         <RouterLink to="/orders">← Terug naar orders</RouterLink>
       </Link>
 
@@ -86,7 +87,7 @@ export default function OrderDetailPage() {
         </Alert.Root>
       ) : (
         <>
-          <Heading size="xl">Order {order.order_number}</Heading>
+          <PageHeader title={`Order ${order.order_number}`} />
 
           <Card.Root>
             <Card.Body>
@@ -95,7 +96,7 @@ export default function OrderDetailPage() {
                   <Text fontSize="xs" color="fg.muted" textTransform="uppercase">
                     Klant
                   </Text>
-                  <Link asChild color="blue.600" fontWeight="medium">
+                  <Link asChild color="brand.fg" fontWeight="medium">
                     <RouterLink to={`/customers/${order.customer}`}>{order.customer_name}</RouterLink>
                   </Link>
                 </Stack>
@@ -126,31 +127,44 @@ export default function OrderDetailPage() {
                 <Table.Root>
                   <Table.Header>
                     <Table.Row>
-                      <Table.ColumnHeader>SKU</Table.ColumnHeader>
-                      <Table.ColumnHeader>Product</Table.ColumnHeader>
+                      <Table.ColumnHeader hideBelow="md">SKU</Table.ColumnHeader>
+                      <Table.ColumnHeader ps={{ base: '6', md: undefined }}>Product</Table.ColumnHeader>
                       <Table.ColumnHeader textAlign="end">Aantal</Table.ColumnHeader>
-                      <Table.ColumnHeader textAlign="end">Prijs per stuk</Table.ColumnHeader>
+                      <Table.ColumnHeader textAlign="end" hideBelow="md">
+                        Prijs per stuk
+                      </Table.ColumnHeader>
                       <Table.ColumnHeader textAlign="end">Subtotaal</Table.ColumnHeader>
                     </Table.Row>
                   </Table.Header>
                   <Table.Body>
                     {order.lines.map((line) => (
                       <Table.Row key={line.product}>
-                        <Table.Cell fontFamily="mono">{line.product_sku}</Table.Cell>
-                        <Table.Cell>
-                          <Link asChild color="blue.600">
+                        <Table.Cell fontFamily="mono" hideBelow="md">
+                          {line.product_sku}
+                        </Table.Cell>
+                        <Table.Cell whiteSpace="normal" ps={{ base: '6', md: undefined }}>
+                          <Link asChild color="brand.fg">
                             <RouterLink to={`/products/${line.product}`}>{line.product_name}</RouterLink>
                           </Link>
+                          <Text hideFrom="md" fontFamily="mono" fontSize="xs" color="fg.muted">
+                            {line.product_sku} · {formatPrice(line.unit_price)} per stuk
+                          </Text>
                         </Table.Cell>
                         <Table.Cell textAlign="end">{line.quantity}</Table.Cell>
-                        <Table.Cell textAlign="end">{formatPrice(line.unit_price)}</Table.Cell>
+                        <Table.Cell textAlign="end" hideBelow="md">
+                          {formatPrice(line.unit_price)}
+                        </Table.Cell>
                         <Table.Cell textAlign="end">
                           {formatPrice(String(Number(line.unit_price) * line.quantity))}
                         </Table.Cell>
                       </Table.Row>
                     ))}
                     <Table.Row>
-                      <Table.Cell colSpan={4} textAlign="end" fontWeight="semibold">
+                      {/* colSpan volgt het aantal zichtbare kolommen: 4 op desktop, 2 op mobiel. */}
+                      <Table.Cell colSpan={4} textAlign="end" fontWeight="semibold" hideBelow="md">
+                        Totaal
+                      </Table.Cell>
+                      <Table.Cell colSpan={2} textAlign="end" fontWeight="semibold" hideFrom="md">
                         Totaal
                       </Table.Cell>
                       <Table.Cell textAlign="end" fontWeight="semibold">

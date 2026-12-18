@@ -7,8 +7,6 @@ import {
   Card,
   Center,
   Field,
-  Flex,
-  Heading,
   Input,
   Link,
   Spinner,
@@ -17,6 +15,9 @@ import {
   Text,
 } from '@chakra-ui/react'
 import { api } from './api'
+import { Building2, Mail, Plus, User, Users } from 'lucide-react'
+import { PageHeader, StatRow, StatTile } from './ui'
+import { useFetch } from './useFetch'
 import { CUSTOMER_TYPE_LABELS, type Customer } from './customers'
 
 export default function CustomersPage() {
@@ -49,14 +50,31 @@ export default function CustomersPage() {
   const customers = loading ? [] : result.customers
   const error = loading ? '' : result.error
 
+  // Kerncijfers over alle klanten, los van de zoekterm.
+  const all = useFetch<Customer[]>('/customers/')
+
   return (
     <Stack gap="6">
-      <Flex justify="space-between" align="center" gap="4" wrap="wrap">
-        <Heading size="xl">Klanten</Heading>
-        <Button asChild>
-          <RouterLink to="/customers/new">Nieuwe klant</RouterLink>
-        </Button>
-      </Flex>
+      <PageHeader
+        title="Klanten"
+        subtitle="Klantenkaarten zoeken, openen en bijwerken."
+        actions={
+          <Button asChild size="sm">
+            <RouterLink to="/customers/new">
+              <Plus size={16} /> Nieuwe klant
+            </RouterLink>
+          </Button>
+        }
+      />
+
+      {all && (
+        <StatRow>
+          <StatTile label="Klanten" value={all.length} hint="Totaal in het systeem" icon={Users} delay={1} />
+          <StatTile label="Zakelijk" value={all.filter((c) => c.type === 'business').length} hint="Bedrijven" icon={Building2} delay={2} />
+          <StatTile label="Consument" value={all.filter((c) => c.type === 'consumer').length} hint="Particulieren" icon={User} delay={3} />
+          <StatTile label="Met e-mailadres" value={all.filter((c) => c.email).length} hint="Bereikbaar per mail" icon={Mail} delay={4} />
+        </StatRow>
+      )}
 
       <Card.Root>
         <Card.Body>
@@ -96,19 +114,24 @@ export default function CustomersPage() {
                 <Table.Header>
                   <Table.Row>
                     <Table.ColumnHeader>Naam</Table.ColumnHeader>
-                    <Table.ColumnHeader>E-mailadres</Table.ColumnHeader>
+                    <Table.ColumnHeader hideBelow="md">E-mailadres</Table.ColumnHeader>
                     <Table.ColumnHeader>Klanttype</Table.ColumnHeader>
                   </Table.Row>
                 </Table.Header>
                 <Table.Body>
                   {customers.map((customer) => (
                     <Table.Row key={customer.id}>
-                      <Table.Cell fontWeight="medium">
-                        <Link asChild color="blue.600">
+                      <Table.Cell fontWeight="medium" whiteSpace="normal">
+                        <Link asChild color="brand.fg">
                           <RouterLink to={`/customers/${customer.id}`}>{customer.name}</RouterLink>
                         </Link>
+                        {customer.email && (
+                          <Text hideFrom="md" fontSize="xs" fontWeight="normal" color="fg.muted" wordBreak="break-all">
+                            {customer.email}
+                          </Text>
+                        )}
                       </Table.Cell>
-                      <Table.Cell>{customer.email || '–'}</Table.Cell>
+                      <Table.Cell hideBelow="md">{customer.email || '–'}</Table.Cell>
                       <Table.Cell>
                         <Badge colorPalette={customer.type === 'business' ? 'blue' : 'gray'}>
                           {CUSTOMER_TYPE_LABELS[customer.type] ?? customer.type}

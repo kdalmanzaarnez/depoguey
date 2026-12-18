@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link as RouterLink } from 'react-router'
-import { Alert, Center, Heading, Link, Spinner, Stack, Table, Text } from '@chakra-ui/react'
+import { Alert, Center, Link, Spinner, Stack, Table, Text } from '@chakra-ui/react'
 import { api } from './api'
+import { PageHeader, Panel } from './ui'
 
 type SoldProduct = { id: number; sku: string; name: string; units_sold: number }
 
@@ -24,10 +25,7 @@ export default function ReportsPage() {
 
   return (
     <Stack gap="6">
-      <Stack gap="1">
-        <Heading size="xl">Verkooprapport</Heading>
-        <Text color="fg.muted">De vijf producten met de meeste verkochte stuks in verzonden orders.</Text>
-      </Stack>
+      <PageHeader title="Verkooprapport" subtitle="De vijf producten met de meeste verkochte stuks in verzonden orders." />
 
       {error ? (
         <Alert.Root status="error">
@@ -41,34 +39,44 @@ export default function ReportsPage() {
       ) : products.length === 0 ? (
         <Text color="fg.muted">Er zijn nog geen verzonden orders.</Text>
       ) : (
-        <Table.ScrollArea>
-          <Table.Root>
-            <Table.Header>
-              <Table.Row>
-                <Table.ColumnHeader width="12">#</Table.ColumnHeader>
-                <Table.ColumnHeader>Product</Table.ColumnHeader>
-                <Table.ColumnHeader>SKU</Table.ColumnHeader>
-                <Table.ColumnHeader textAlign="end">Verkochte stuks</Table.ColumnHeader>
-              </Table.Row>
-            </Table.Header>
-            <Table.Body>
-              {products.map((product, index) => (
-                <Table.Row key={product.id}>
-                  <Table.Cell color="fg.muted">{index + 1}</Table.Cell>
-                  <Table.Cell>
-                    <Link asChild color="blue.600" fontWeight="medium">
-                      <RouterLink to={`/products/${product.id}`}>{product.name}</RouterLink>
-                    </Link>
-                  </Table.Cell>
-                  <Table.Cell fontFamily="mono">{product.sku}</Table.Cell>
-                  <Table.Cell textAlign="end" fontWeight="semibold">
-                    {product.units_sold}
-                  </Table.Cell>
+        <Panel flush>
+          <Table.ScrollArea>
+            <Table.Root>
+              <Table.Header>
+                <Table.Row>
+                  <Table.ColumnHeader width="12">#</Table.ColumnHeader>
+                  <Table.ColumnHeader>Product</Table.ColumnHeader>
+                  <Table.ColumnHeader hideBelow="md">SKU</Table.ColumnHeader>
+                  <Table.ColumnHeader textAlign="end" whiteSpace="normal">
+                    Verkochte stuks
+                  </Table.ColumnHeader>
                 </Table.Row>
-              ))}
-            </Table.Body>
-          </Table.Root>
-        </Table.ScrollArea>
+              </Table.Header>
+              <Table.Body>
+                {products.map((product, index) => (
+                  <Table.Row key={product.id}>
+                    <Table.Cell color="fg.muted">{index + 1}</Table.Cell>
+                    <Table.Cell>
+                      <Link asChild color="brand.fg" fontWeight="medium">
+                        <RouterLink to={`/products/${product.id}`}>{product.name}</RouterLink>
+                      </Link>
+                      {/* Op mobiel staat de SKU onder de naam in plaats van in een eigen kolom. */}
+                      <Text hideFrom="md" fontFamily="mono" fontSize="xs" color="fg.muted">
+                        {product.sku}
+                      </Text>
+                    </Table.Cell>
+                    <Table.Cell fontFamily="mono" hideBelow="md">
+                      {product.sku}
+                    </Table.Cell>
+                    <Table.Cell textAlign="end" fontWeight="semibold">
+                      {product.units_sold}
+                    </Table.Cell>
+                  </Table.Row>
+                ))}
+              </Table.Body>
+            </Table.Root>
+          </Table.ScrollArea>
+        </Panel>
       )}
     </Stack>
   )

@@ -8,7 +8,6 @@ import {
   Center,
   Field,
   Flex,
-  Heading,
   Input,
   Link,
   NativeSelect,
@@ -18,6 +17,9 @@ import {
   Text,
 } from '@chakra-ui/react'
 import { api } from './api'
+import { Boxes, CircleCheck, PackageX, Plus, Warehouse } from 'lucide-react'
+import { PageHeader, StatRow, StatTile } from './ui'
+import { useFetch } from './useFetch'
 import { useAuth } from './auth'
 import ProductForm from './ProductForm'
 import {
@@ -88,6 +90,9 @@ export default function ProductsPage() {
   const error = loading ? '' : result.error
   const hasFilters = Boolean(search || category || active)
   const isAdmin = user?.role === 'admin'
+  // Kerncijfers over het hele assortiment, los van de filters.
+  const all = useFetch<ProductListItem[]>('/products/')
+  const soldOut = all?.filter((product) => product.is_active && product.available === 0).length ?? 0
 
   async function handleCreate(payload: ProductPayload) {
     const created = await api<ProductDetail>('/products/', {
@@ -99,12 +104,40 @@ export default function ProductsPage() {
 
   return (
     <Stack gap="6">
-      <Flex align="center" justify="space-between" gap="4" wrap="wrap">
-        <Heading size="xl">Producten</Heading>
-        {isAdmin && !showCreateForm && (
-          <Button onClick={() => setShowCreateForm(true)}>Nieuw product</Button>
-        )}
-      </Flex>
+      <PageHeader
+        title="Producten"
+        subtitle="Zoek op naam of SKU en bekijk de voorraad per vak."
+        actions={
+          isAdmin &&
+          !showCreateForm && (
+            <Button size="sm" onClick={() => setShowCreateForm(true)}>
+              <Plus size={16} /> Nieuw product
+            </Button>
+          )
+        }
+      />
+
+      {all && (
+        <StatRow>
+          <StatTile label="Producten" value={all.length} hint="In het assortiment" icon={Boxes} delay={1} />
+          <StatTile label="Actief" value={all.filter((product) => product.is_active).length} hint="Te bestellen" icon={CircleCheck} delay={2} />
+          <StatTile
+            label="Uitverkocht"
+            value={soldOut}
+            hint="Actief, maar niets beschikbaar"
+            icon={PackageX}
+            tone={soldOut ? 'coral' : 'brand'}
+            delay={3}
+          />
+          <StatTile
+            label="Stuks beschikbaar"
+            value={all.reduce((sum, product) => sum + product.available, 0)}
+            hint="Over alle vakken"
+            icon={Warehouse}
+            delay={4}
+          />
+        </StatRow>
+      )}
 
       {isAdmin && showCreateForm && (
         <ProductForm
@@ -191,9 +224,9 @@ export default function ProductsPage() {
               <Table.Root interactive>
                 <Table.Header>
                   <Table.Row>
-                    <Table.ColumnHeader>SKU</Table.ColumnHeader>
-                    <Table.ColumnHeader>Naam</Table.ColumnHeader>
-                    <Table.ColumnHeader>Categorie</Table.ColumnHeader>
+                    <Table.ColumnHeader hideBelow="md">SKU</Table.ColumnHeader>
+                    <Table.ColumnHeader ps={{ base: '6', md: undefined }}>Naam</Table.ColumnHeader>
+                    <Table.ColumnHeader hideBelow="md">Categorie</Table.ColumnHeader>
                     <Table.ColumnHeader textAlign="end">Beschikbaar</Table.ColumnHeader>
                     <Table.ColumnHeader>Status</Table.ColumnHeader>
                   </Table.Row>
@@ -201,15 +234,19 @@ export default function ProductsPage() {
                 <Table.Body>
                   {products.map((product) => (
                     <Table.Row key={product.id}>
-                      <Table.Cell fontFamily="mono" fontSize="sm">
+                      <Table.Cell fontFamily="mono" fontSize="sm" hideBelow="md">
                         {product.sku}
                       </Table.Cell>
-                      <Table.Cell fontWeight="medium">
-                        <Link asChild color="blue.600">
+                      <Table.Cell fontWeight="medium" whiteSpace="normal" ps={{ base: '6', md: undefined }}>
+                        <Link asChild color="brand.fg">
                           <RouterLink to={`/products/${product.id}`}>{product.name}</RouterLink>
                         </Link>
+                        {/* Op mobiel staat de SKU onder de naam in plaats van in een eigen kolom. */}
+                        <Text hideFrom="md" fontFamily="mono" fontSize="xs" fontWeight="normal" color="fg.muted">
+                          {product.sku}
+                        </Text>
                       </Table.Cell>
-                      <Table.Cell>{CATEGORY_LABELS[product.category] ?? product.category}</Table.Cell>
+                      <Table.Cell hideBelow="md">{CATEGORY_LABELS[product.category] ?? product.category}</Table.Cell>
                       <Table.Cell textAlign="end" fontWeight="medium">
                         {product.available}
                       </Table.Cell>

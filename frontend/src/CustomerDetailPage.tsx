@@ -1,3 +1,4 @@
+import { PageHeader } from './ui'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link as RouterLink, useNavigate, useParams } from 'react-router'
 import {
@@ -6,7 +7,6 @@ import {
   Card,
   Center,
   Field,
-  Heading,
   Input,
   Link,
   NativeSelect,
@@ -89,7 +89,7 @@ function CustomerForm({ id }: { id: string }) {
 
   return (
     <Stack gap="6">
-      <Link asChild color="blue.600" fontSize="sm" alignSelf="flex-start">
+      <Link asChild color="brand.fg" fontSize="sm" alignSelf="flex-start">
         <RouterLink to="/customers">← Terug naar klanten</RouterLink>
       </Link>
 
@@ -104,7 +104,7 @@ function CustomerForm({ id }: { id: string }) {
         </Center>
       ) : (
         <>
-          <Heading size="xl">{isNew ? 'Nieuwe klant' : form.name || 'Klant'}</Heading>
+          <PageHeader title={isNew ? 'Nieuwe klant' : form.name || 'Klant'} />
 
           <Card.Root as="form" onSubmit={handleSubmit}>
             <Card.Body>

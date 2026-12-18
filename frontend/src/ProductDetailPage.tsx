@@ -1,3 +1,4 @@
+import { PageHeader } from './ui'
 import { useEffect, useState } from 'react'
 import { Link as RouterLink, useNavigate, useParams } from 'react-router'
 import {
@@ -137,7 +138,7 @@ export default function ProductDetailPage() {
 
   return (
     <Stack gap="6">
-      <Link asChild color="blue.600" fontSize="sm" alignSelf="flex-start">
+      <Link asChild color="brand.fg" fontSize="sm" alignSelf="flex-start">
         <RouterLink to="/products">← Terug naar producten</RouterLink>
       </Link>
 
@@ -153,12 +154,14 @@ export default function ProductDetailPage() {
       ) : (
         <>
           <Flex align="center" justify="space-between" gap="3" wrap="wrap">
-            <Flex align="center" gap="3" wrap="wrap">
-              <Heading size="xl">{product.name}</Heading>
-              <Badge colorPalette={product.is_active ? 'green' : 'gray'}>
-                {product.is_active ? 'Actief' : 'Inactief'}
-              </Badge>
-            </Flex>
+            <PageHeader
+              title={product.name}
+              badge={
+                <Badge colorPalette={product.is_active ? 'green' : 'gray'}>
+                  {product.is_active ? 'Actief' : 'Inactief'}
+                </Badge>
+              }
+            />
             {isAdmin && !editing && (
               <Flex gap="2" wrap="wrap">
                 <Button

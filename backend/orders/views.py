@@ -1,4 +1,7 @@
+from datetime import datetime, time, timedelta
+
 from django.db.models import Count, F, Sum
+from django.utils import timezone
 from rest_framework import serializers, status
 from rest_framework.filters import SearchFilter
 from rest_framework.generics import GenericAPIView, ListCreateAPIView, RetrieveAPIView
@@ -94,6 +97,7 @@ class DashboardView(APIView):
 
     permission_classes = [HasWmsRole]
     LIMIT = 5
+    DAYS = 7
 
     def get(self, request):
         orders = Order.objects.select_related('customer')
@@ -118,7 +122,21 @@ class DashboardView(APIView):
             .order_by('available', 'sku')
         )
 
+        # Grafieken: aantal orders per status en per dag (laatste 7 dagen, lokale tijd).
+        status_counts = dict(Order.objects.order_by().values_list('status').annotate(n=Count('id')))
+        today = timezone.localdate()
+        days = [today - timedelta(days=offset) for offset in range(self.DAYS - 1, -1, -1)]
+        per_day = dict.fromkeys(days, 0)
+        start = timezone.make_aware(datetime.combine(days[0], time.min))
+        for created_at in Order.objects.filter(created_at__gte=start).values_list('created_at', flat=True):
+            per_day[timezone.localtime(created_at).date()] += 1
+
         return Response({
+            'status_counts': [
+                {'status': value, 'label': label, 'count': status_counts.get(value, 0)}
+                for value, label in Order.Status.choices
+            ],
+            'orders_per_day': [{'date': day.isoformat(), 'count': count} for day, count in per_day.items()],
             'recent_orders': OrderListSerializer(orders[:self.LIMIT], many=True).data,
             'popular_product': popular,
             'new_orders': {
