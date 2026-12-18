@@ -9,7 +9,7 @@ from django.test import TestCase
 
 from accounts.roles import ADMIN, EMPLOYEE
 
-from .models import Location, Product, Stock
+from .models import Location, Product, Stock, StockMovement
 from .services import InsufficientStockError, StockAllocationItem, StockError, StockService
 
 
@@ -337,6 +337,90 @@ class StockServiceTests(TestCase):
         for quantity in (0, -1):
             with self.subTest(quantity=quantity), self.assertRaises(ValueError):
                 StockService.release_stock([StockAllocationItem(stock=stock_a1, quantity=quantity)])
+
+
+class StockMovementTests(TestCase):
+    """Afboeken en verplaatsen (US-05)."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = get_user_model().objects.create_user(username='admin')
+        cls.product = Product.objects.create(
+            sku='HS-01', name='Headset', category=Product.Category.HEADSET, price='49.95',
+        )
+        cls.loc_a = Location.objects.create(code='A-01')
+        cls.loc_b = Location.objects.create(code='B-01')
+        cls.stock_a = Stock.objects.create(product=cls.product, location=cls.loc_a, on_hand=10, reserved=4)
+
+    def assert_stock(self, location, on_hand, reserved):
+        stock = Stock.objects.get(product=self.product, location=location)
+        self.assertEqual((stock.on_hand, stock.reserved), (on_hand, reserved))
+
+    def assert_nothing_changed(self):
+        self.assert_stock(self.loc_a, 10, 4)
+        self.assertFalse(Stock.objects.filter(location=self.loc_b).exists())
+        self.assertFalse(StockMovement.objects.exists())
+
+    def test_write_off_all_available_keeps_reserved_and_logs_movement(self):
+        movement = StockService.write_off(self.product, self.loc_a, 6, ' Beschadigd ', self.user)
+
+        self.assert_stock(self.loc_a, 4, 4)
+        movement.refresh_from_db()
+        self.assertEqual(movement.type, StockMovement.Type.WRITE_OFF)
+        self.assertEqual((movement.product, movement.from_location), (self.product, self.loc_a))
+        self.assertIsNone(movement.to_location)
+        self.assertEqual((movement.quantity, movement.reason), (6, 'Beschadigd'))
+        self.assertEqual(movement.performed_by, self.user)
+
+    def test_write_off_requires_reason(self):
+        for reason in ('', '   '):
+            with self.subTest(reason=reason), self.assertRaises(StockError):
+                StockService.write_off(self.product, self.loc_a, 1, reason, self.user)
+        self.assert_nothing_changed()
+
+    def test_write_off_rejects_more_than_available(self):
+        with self.assertRaises(InsufficientStockError):
+            StockService.write_off(self.product, self.loc_a, 7, 'Beschadigd', self.user)
+        with self.assertRaises(InsufficientStockError):
+            StockService.write_off(self.product, self.loc_b, 1, 'Beschadigd', self.user)
+        self.assert_nothing_changed()
+
+    def test_transfer_to_new_location_keeps_total_and_reserved(self):
+        movement = StockService.transfer(self.product, self.loc_a, self.loc_b, 6, self.user)
+
+        self.assert_stock(self.loc_a, 4, 4)
+        self.assert_stock(self.loc_b, 6, 0)
+        movement.refresh_from_db()
+        self.assertEqual(movement.type, StockMovement.Type.TRANSFER)
+        self.assertEqual((movement.from_location, movement.to_location), (self.loc_a, self.loc_b))
+        self.assertEqual((movement.quantity, movement.performed_by), (6, self.user))
+
+    def test_transfer_adds_to_existing_location(self):
+        Stock.objects.create(product=self.product, location=self.loc_b, on_hand=3, reserved=2)
+
+        StockService.transfer(self.product, self.loc_a, self.loc_b, 5, self.user)
+
+        self.assert_stock(self.loc_a, 5, 4)
+        self.assert_stock(self.loc_b, 8, 2)
+
+    def test_transfer_rejects_more_than_available_without_changes(self):
+        with self.assertRaises(InsufficientStockError):
+            StockService.transfer(self.product, self.loc_a, self.loc_b, 7, self.user)
+        self.assert_nothing_changed()
+
+    def test_transfer_rejects_same_location(self):
+        with self.assertRaises(StockError):
+            StockService.transfer(self.product, self.loc_a, self.loc_a, 1, self.user)
+        self.assert_nothing_changed()
+
+    def test_invalid_quantity_is_rejected(self):
+        for quantity in (0, -1):
+            with self.subTest(quantity=quantity):
+                with self.assertRaises(ValueError):
+                    StockService.write_off(self.product, self.loc_a, quantity, 'Beschadigd', self.user)
+                with self.assertRaises(ValueError):
+                    StockService.transfer(self.product, self.loc_a, self.loc_b, quantity, self.user)
+        self.assert_nothing_changed()
 
 
 class ProductManagementTests(TestCase):
