@@ -17,12 +17,15 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import include, path
 
+from accounts.views import AccountDetailView, AccountListView
 from inventory.views import LocationListView, TransferView, WriteOffView
 from orders.views import DashboardView, SalesReportView
 
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/auth/', include('accounts.urls')),
+    path('api/settings/users/', AccountListView.as_view(), name='account-list'),
+    path('api/settings/users/<int:pk>/', AccountDetailView.as_view(), name='account-detail'),
     path('api/products/', include('inventory.urls')),
     path('api/locations/', LocationListView.as_view(), name='location-list'),
     path('api/stock/write-off/', WriteOffView.as_view(), name='stock-write-off'),
