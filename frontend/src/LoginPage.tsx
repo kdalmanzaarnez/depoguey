@@ -1,20 +1,21 @@
 import { useState, type FormEvent } from 'react'
-import { Navigate, useLocation, useNavigate } from 'react-router'
+import { Navigate, useLocation } from 'react-router'
 import { Alert, Box, Button, Field, Flex, Heading, Input, Stack, Text } from '@chakra-ui/react'
 import { riseIn } from './motion'
 import { Logo } from './ui'
 import { useAuth } from './auth'
+import { canOpen } from './pages'
 
 export default function LoginPage() {
   const { user, login } = useAuth()
-  const navigate = useNavigate()
   const from = (useLocation().state as { from?: string } | null)?.from ?? '/'
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
-  if (user) return <Navigate to={from} replace />
+  // Na uitloggen kan een andere rol inloggen: ga alleen terug naar een pagina die deze gebruiker mag openen.
+  if (user) return <Navigate to={canOpen(user.role, from) ? from : '/'} replace />
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -22,7 +23,6 @@ export default function LoginPage() {
     setBusy(true)
     try {
       await login(username, password)
-      navigate(from, { replace: true })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Inloggen mislukt.')
     } finally {

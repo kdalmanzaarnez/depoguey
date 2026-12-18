@@ -1,20 +1,24 @@
 from django.db.models import F, Prefetch, Sum
 from rest_framework import status
 from rest_framework.filters import SearchFilter
-from rest_framework.generics import ListCreateAPIView, RetrieveUpdateDestroyAPIView
+from rest_framework.generics import GenericAPIView, ListAPIView, ListCreateAPIView, RetrieveUpdateDestroyAPIView
 from rest_framework.permissions import SAFE_METHODS
 from rest_framework.response import Response
 
 from accounts.permissions import HasWmsRole, IsAdminRole
 
-from .models import Product, Stock
+from .models import Location, Product, Stock
 from .serializers import (
+    LocationSerializer,
     ProductDetailSerializer,
     ProductFilterSerializer,
     ProductListSerializer,
     ProductWriteSerializer,
+    StockMovementSerializer,
+    TransferSerializer,
+    WriteOffSerializer,
 )
-from .services import delete_or_deactivate_product
+from .services import InsufficientStockError, StockError, StockService, delete_or_deactivate_product
 
 
 class ProductPermissionMixin:
@@ -74,3 +78,49 @@ class ProductDetailView(ProductPermissionMixin, RetrieveUpdateDestroyAPIView):
         data = ProductDetailSerializer(product).data
         data['detail'] = 'Product heeft voorraad of historie en is daarom gedeactiveerd.'
         return Response(data, status=status.HTTP_200_OK)
+
+
+class LocationListView(ListAPIView):
+    """Alle vakken, zodat een admin een doelvak kan kiezen."""
+
+    permission_classes = [IsAdminRole]
+    serializer_class = LocationSerializer
+    queryset = Location.objects.order_by('code')
+
+
+class StockActionView(GenericAPIView):
+    """Basis voor voorraadacties: alleen voor admins, met fouten als HTTP-status."""
+
+    permission_classes = [IsAdminRole]
+
+    def perform_action(self, data, user):
+        raise NotImplementedError
+
+    def post(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            movement = self.perform_action(serializer.validated_data, request.user)
+        except InsufficientStockError as error:
+            return Response({'detail': str(error)}, status=status.HTTP_409_CONFLICT)
+        except StockError as error:
+            return Response({'detail': str(error)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(StockMovementSerializer(movement).data, status=status.HTTP_201_CREATED)
+
+
+class WriteOffView(StockActionView):
+    serializer_class = WriteOffSerializer
+
+    def perform_action(self, data, user):
+        return StockService.write_off(
+            data['product'], data['from_location'], data['quantity'], data['reason'], user,
+        )
+
+
+class TransferView(StockActionView):
+    serializer_class = TransferSerializer
+
+    def perform_action(self, data, user):
+        return StockService.transfer(
+            data['product'], data['from_location'], data['to_location'], data['quantity'], user, data['reason'],
+        )

@@ -1,15 +1,17 @@
+from concurrent.futures import ThreadPoolExecutor
 from io import StringIO
+from threading import Barrier
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.core.management import call_command
-from django.db import DataError, IntegrityError, transaction
-from django.test import TestCase
+from django.db import DataError, IntegrityError, connection, transaction
+from django.test import TestCase, TransactionTestCase
 
 from accounts.roles import ADMIN, EMPLOYEE
 
-from .models import Location, Product, Stock
+from .models import Location, Product, Stock, StockMovement
 from .services import InsufficientStockError, StockAllocationItem, StockError, StockService
 
 
@@ -337,6 +339,235 @@ class StockServiceTests(TestCase):
         for quantity in (0, -1):
             with self.subTest(quantity=quantity), self.assertRaises(ValueError):
                 StockService.release_stock([StockAllocationItem(stock=stock_a1, quantity=quantity)])
+
+
+class StockMovementTests(TestCase):
+    """Afboeken en verplaatsen (US-05)."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = get_user_model().objects.create_user(username='admin')
+        cls.product = Product.objects.create(
+            sku='HS-01', name='Headset', category=Product.Category.HEADSET, price='49.95',
+        )
+        cls.loc_a = Location.objects.create(code='A-01')
+        cls.loc_b = Location.objects.create(code='B-01')
+        cls.stock_a = Stock.objects.create(product=cls.product, location=cls.loc_a, on_hand=10, reserved=4)
+
+    def assert_stock(self, location, on_hand, reserved):
+        stock = Stock.objects.get(product=self.product, location=location)
+        self.assertEqual((stock.on_hand, stock.reserved), (on_hand, reserved))
+
+    def assert_nothing_changed(self):
+        self.assert_stock(self.loc_a, 10, 4)
+        self.assertFalse(Stock.objects.filter(location=self.loc_b).exists())
+        self.assertFalse(StockMovement.objects.exists())
+
+    def test_write_off_all_available_keeps_reserved_and_logs_movement(self):
+        movement = StockService.write_off(self.product, self.loc_a, 6, ' Beschadigd ', self.user)
+
+        self.assert_stock(self.loc_a, 4, 4)
+        movement.refresh_from_db()
+        self.assertEqual(movement.type, StockMovement.Type.WRITE_OFF)
+        self.assertEqual((movement.product, movement.from_location), (self.product, self.loc_a))
+        self.assertIsNone(movement.to_location)
+        self.assertEqual((movement.quantity, movement.reason), (6, 'Beschadigd'))
+        self.assertEqual(movement.performed_by, self.user)
+
+    def test_write_off_requires_reason(self):
+        for reason in ('', '   '):
+            with self.subTest(reason=reason), self.assertRaises(StockError):
+                StockService.write_off(self.product, self.loc_a, 1, reason, self.user)
+        self.assert_nothing_changed()
+
+    def test_write_off_rejects_more_than_available(self):
+        with self.assertRaises(InsufficientStockError):
+            StockService.write_off(self.product, self.loc_a, 7, 'Beschadigd', self.user)
+        with self.assertRaises(InsufficientStockError):
+            StockService.write_off(self.product, self.loc_b, 1, 'Beschadigd', self.user)
+        self.assert_nothing_changed()
+
+    def test_transfer_to_new_location_keeps_total_and_reserved(self):
+        movement = StockService.transfer(self.product, self.loc_a, self.loc_b, 6, self.user)
+
+        self.assert_stock(self.loc_a, 4, 4)
+        self.assert_stock(self.loc_b, 6, 0)
+        movement.refresh_from_db()
+        self.assertEqual(movement.type, StockMovement.Type.TRANSFER)
+        self.assertEqual((movement.from_location, movement.to_location), (self.loc_a, self.loc_b))
+        self.assertEqual((movement.quantity, movement.performed_by), (6, self.user))
+
+    def test_transfer_adds_to_existing_location(self):
+        Stock.objects.create(product=self.product, location=self.loc_b, on_hand=3, reserved=2)
+
+        StockService.transfer(self.product, self.loc_a, self.loc_b, 5, self.user)
+
+        self.assert_stock(self.loc_a, 5, 4)
+        self.assert_stock(self.loc_b, 8, 2)
+
+    def test_transfer_rejects_more_than_available_without_changes(self):
+        with self.assertRaises(InsufficientStockError):
+            StockService.transfer(self.product, self.loc_a, self.loc_b, 7, self.user)
+        self.assert_nothing_changed()
+
+    def test_transfer_rejects_same_location(self):
+        with self.assertRaises(StockError):
+            StockService.transfer(self.product, self.loc_a, self.loc_a, 1, self.user)
+        self.assert_nothing_changed()
+
+    def test_invalid_quantity_is_rejected(self):
+        for quantity in (0, -1):
+            with self.subTest(quantity=quantity):
+                with self.assertRaises(ValueError):
+                    StockService.write_off(self.product, self.loc_a, quantity, 'Beschadigd', self.user)
+                with self.assertRaises(ValueError):
+                    StockService.transfer(self.product, self.loc_a, self.loc_b, quantity, self.user)
+        self.assert_nothing_changed()
+
+
+class TransferRaceTests(TransactionTestCase):
+    """Twee admins verplaatsen tegelijk naar een vak waar het product nog niet ligt."""
+
+    def test_simultaneous_transfers_to_new_location_both_succeed(self):
+        user = get_user_model().objects.create_user(username='admin')
+        product = Product.objects.create(
+            sku='HS-01', name='Headset', category=Product.Category.HEADSET, price='49.95',
+        )
+        source = Location.objects.create(code='A-01')
+        stock = Stock.objects.create(product=product, location=source, on_hand=60)
+
+        # Meerdere rondes, want de botsing hangt af van de timing.
+        for number in range(10):
+            target = Location.objects.create(code=f'B-{number:02d}')
+            barrier = Barrier(2)
+
+            def transfer():
+                try:
+                    barrier.wait(timeout=10)
+                    StockService.transfer(product, source, target, 3, user)
+                finally:
+                    connection.close()
+
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                futures = [executor.submit(transfer) for _ in range(2)]
+            for future in futures:
+                future.result()
+
+            self.assertEqual(Stock.objects.get(product=product, location=target).on_hand, 6)
+
+        stock.refresh_from_db()
+        self.assertEqual(stock.on_hand, 0)
+
+
+class StockActionApiTests(TestCase):
+    """API voor afboeken en verplaatsen (US-05)."""
+
+    write_off_url = '/api/stock/write-off/'
+    transfer_url = '/api/stock/transfer/'
+    locations_url = '/api/locations/'
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.product = Product.objects.create(
+            sku='HS-01', name='Headset', category=Product.Category.HEADSET, price='49.95',
+        )
+        cls.loc_b = Location.objects.create(code='B-01')
+        cls.loc_a = Location.objects.create(code='A-01', description='Bij de ingang')
+        cls.stock = Stock.objects.create(product=cls.product, location=cls.loc_a, on_hand=10, reserved=4)
+
+    def login_with_role(self, role):
+        user = get_user_model().objects.create_user(username=f'user-{role}')
+        user.groups.add(Group.objects.get(name=role))
+        self.client.force_login(user)
+
+    def post(self, url, **overrides):
+        data = {'product': self.product.pk, 'from_location': 'A-01', 'quantity': 2, **overrides}
+        return self.client.post(url, data=data, content_type='application/json')
+
+    def assert_nothing_changed(self):
+        self.stock.refresh_from_db()
+        self.assertEqual((self.stock.on_hand, self.stock.reserved), (10, 4))
+        self.assertEqual(Stock.objects.count(), 1)
+        self.assertFalse(StockMovement.objects.exists())
+
+    def test_admin_can_write_off(self):
+        self.login_with_role(ADMIN)
+        response = self.post(self.write_off_url, reason='Beschadigd')
+
+        self.assertEqual(response.status_code, 201)
+        data = response.json()
+        self.assertEqual((data['type'], data['quantity'], data['reason']), ('write_off', 2, 'Beschadigd'))
+        self.assertEqual((data['from_location'], data['to_location']), ('A-01', None))
+        self.assertEqual(data['performed_by'], f'user-{ADMIN}')
+        self.stock.refresh_from_db()
+        self.assertEqual((self.stock.on_hand, self.stock.reserved), (8, 4))
+
+    def test_admin_can_transfer(self):
+        self.login_with_role(ADMIN)
+        response = self.post(self.transfer_url, to_location='B-01')
+
+        self.assertEqual(response.status_code, 201)
+        data = response.json()
+        self.assertEqual((data['type'], data['from_location'], data['to_location']), ('transfer', 'A-01', 'B-01'))
+        product = self.client.get(f'/api/products/{self.product.pk}/').json()
+        self.assertEqual(
+            [(row['location_code'], row['on_hand'], row['reserved']) for row in product['stock']],
+            [('A-01', 8, 4), ('B-01', 2, 0)],
+        )
+
+    def test_more_than_available_returns_conflict(self):
+        self.login_with_role(ADMIN)
+        for url, extra in ((self.write_off_url, {'reason': 'Kapot'}), (self.transfer_url, {'to_location': 'B-01'})):
+            with self.subTest(url=url):
+                response = self.post(url, quantity=7, **extra)
+                self.assertEqual(response.status_code, 409)
+                self.assertIn('beschikbaar 6', response.json()['detail'])
+        self.assert_nothing_changed()
+
+    def test_invalid_input_returns_field_errors(self):
+        self.login_with_role(ADMIN)
+        cases = [
+            (self.write_off_url, {}, 'reason'),
+            (self.write_off_url, {'reason': '   '}, 'reason'),
+            (self.write_off_url, {'reason': 'x' * 201}, 'reason'),
+            (self.write_off_url, {'reason': 'Kapot', 'quantity': 0}, 'quantity'),
+            (self.write_off_url, {'reason': 'Kapot', 'product': 0}, 'product'),
+            (self.transfer_url, {}, 'to_location'),
+            (self.transfer_url, {'to_location': 'A-01'}, 'to_location'),
+            (self.transfer_url, {'to_location': 'Z-99'}, 'to_location'),
+        ]
+        for url, extra, field in cases:
+            with self.subTest(url=url, extra=extra):
+                response = self.post(url, **extra)
+                self.assertEqual(response.status_code, 400)
+                self.assertIn(field, response.json())
+        self.assert_nothing_changed()
+
+    def test_missing_reason_has_clear_message(self):
+        self.login_with_role(ADMIN)
+        for extra in ({}, {'reason': '  '}):
+            with self.subTest(extra=extra):
+                self.assertEqual(
+                    self.post(self.write_off_url, **extra).json(),
+                    {'reason': ['Een reden is verplicht bij afboeken.']},
+                )
+
+    def test_admin_can_list_locations_by_code(self):
+        self.login_with_role(ADMIN)
+        self.assertEqual(self.client.get(self.locations_url).json(), [
+            {'code': 'A-01', 'description': 'Bij de ingang'},
+            {'code': 'B-01', 'description': ''},
+        ])
+
+    def test_employee_and_anonymous_are_denied(self):
+        for role in (None, EMPLOYEE):
+            if role is not None:
+                self.login_with_role(role)
+            with self.subTest(role=role):
+                self.assertEqual(self.post(self.write_off_url, reason='Kapot').status_code, 403)
+                self.assertEqual(self.post(self.transfer_url, to_location='B-01').status_code, 403)
+                self.assertEqual(self.client.get(self.locations_url).status_code, 403)
+        self.assert_nothing_changed()
 
 
 class ProductManagementTests(TestCase):

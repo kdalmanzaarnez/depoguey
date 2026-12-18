@@ -12,3 +12,9 @@ export const PAGES: Page[] = [
   { path: '/reports', label: 'Rapporten', roles: ['admin'], section: 'Beheer', icon: BarChart3 },
   { path: '/settings', label: 'Instellingen', roles: ['admin'], section: 'Beheer', icon: Settings },
 ]
+
+/** Mag deze rol dit pad openen? Subpagina's zoals /orders/5 volgen hun hoofdpagina. */
+export function canOpen(role: Role | null, path: string) {
+  const page = PAGES.find((item) => path === item.path || path.startsWith(`${item.path}/`))
+  return role !== null && page !== undefined && page.roles.includes(role)
+}

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from django.db import transaction
 from django.db.models import ProtectedError
 
-from .models import Product, Stock
+from .models import Location, Product, Stock, StockMovement
 
 
 class StockError(Exception):
@@ -101,6 +101,86 @@ class StockService:
     def ship_stock(allocations: Sequence[StockAllocationItem]) -> None:
         """Verzendt gereserveerde voorraad: fysiek en gereserveerd dalen samen per vak."""
         StockService._take_reserved(allocations, ship=True)
+
+    @staticmethod
+    @transaction.atomic
+    def write_off(product: Product, location: Location, quantity: int, reason: str, user) -> StockMovement:
+        """Boekt beschikbare voorraad af uit één vak; een reden is verplicht."""
+        _validate_positive_quantity(quantity)
+        reason = reason.strip()
+        if not reason:
+            raise StockError('Een reden is verplicht bij afboeken.')
+
+        StockService._lock_locations(location)
+        stock = Stock.objects.select_for_update().filter(product=product, location=location).first()
+        StockService._check_available(stock, product, location, quantity)
+
+        stock.on_hand -= quantity
+        stock.save(update_fields=['on_hand'])
+        return StockMovement.objects.create(
+            type=StockMovement.Type.WRITE_OFF,
+            product=product,
+            from_location=location,
+            quantity=quantity,
+            reason=reason,
+            performed_by=user,
+        )
+
+    @staticmethod
+    @transaction.atomic
+    def transfer(
+        product: Product, from_location: Location, to_location: Location, quantity: int, user, reason: str = '',
+    ) -> StockMovement:
+        """Verplaatst beschikbare voorraad naar een ander vak; het totaal blijft gelijk."""
+        _validate_positive_quantity(quantity)
+        if from_location == to_location:
+            raise StockError('Kies een ander vak om naartoe te verplaatsen.')
+
+        StockService._lock_locations(from_location, to_location)
+        # Het doelvak heeft misschien nog geen rij voor dit product.
+        Stock.objects.get_or_create(product=product, location=to_location)
+        # Vergrendel beide rijen op primaire sleutel, net als bij reserveren.
+        rows = {
+            stock.location_id: stock
+            for stock in Stock.objects.select_for_update()
+            .filter(product=product, location__in=[from_location, to_location])
+            .order_by('pk')
+        }
+        source = rows.get(from_location.pk)
+        StockService._check_available(source, product, from_location, quantity)
+        target = rows[to_location.pk]
+
+        source.on_hand -= quantity
+        target.on_hand += quantity
+        source.save(update_fields=['on_hand'])
+        target.save(update_fields=['on_hand'])
+        return StockMovement.objects.create(
+            type=StockMovement.Type.TRANSFER,
+            product=product,
+            from_location=from_location,
+            to_location=to_location,
+            quantity=quantity,
+            reason=reason.strip(),
+            performed_by=user,
+        )
+
+    @staticmethod
+    def _lock_locations(*locations: Location) -> None:
+        """Vergrendelt eerst de vakken, zodat twee admins niet tegelijk dezelfde voorraadrij aanmaken."""
+        list(
+            Location.objects.select_for_update()
+            .filter(pk__in=[location.pk for location in locations])
+            .order_by('pk')
+        )
+
+    @staticmethod
+    def _check_available(stock: Stock | None, product: Product, location: Location, quantity: int) -> None:
+        available = stock.available if stock else 0
+        if available < quantity:
+            raise InsufficientStockError(
+                f'Onvoldoende voorraad voor {product.sku} in vak {location.code}: '
+                f'gevraagd {quantity}, beschikbaar {available}.'
+            )
 
     @staticmethod
     def _take_reserved(allocations: Sequence[StockAllocationItem], ship: bool) -> None:

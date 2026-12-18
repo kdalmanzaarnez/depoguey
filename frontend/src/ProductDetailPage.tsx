@@ -19,6 +19,7 @@ import {
 import { ApiError, api } from './api'
 import { useAuth } from './auth'
 import ProductForm from './ProductForm'
+import StockActionDialog, { type StockAction } from './StockActionDialog'
 import { CATEGORY_LABELS, formatPrice, type ProductDetail, type ProductPayload } from './products'
 
 type Notice = {
@@ -35,6 +36,7 @@ export default function ProductDetailPage() {
   const [editing, setEditing] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [actionBusy, setActionBusy] = useState(false)
+  const [stockAction, setStockAction] = useState<StockAction | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
   const [result, setResult] = useState<{
     id: string
@@ -133,6 +135,23 @@ export default function ProductDetailPage() {
       })
     } finally {
       setActionBusy(false)
+    }
+  }
+
+  function openStockAction(action: StockAction) {
+    setNotice(null)
+    setStockAction(action)
+  }
+
+  async function handleStockDone(message: string) {
+    if (!id) return
+    setStockAction(null)
+    try {
+      const updated = await api<ProductDetail>(`/products/${id}/`)
+      setResult({ id, product: updated, error: '' })
+      setNotice({ status: 'success', text: message })
+    } catch {
+      setNotice({ status: 'info', text: `${message} Ververs de pagina voor de nieuwe aantallen.` })
     }
   }
 
@@ -322,6 +341,7 @@ export default function ProductDetailPage() {
                         <Table.ColumnHeader textAlign="end">Fysiek</Table.ColumnHeader>
                         <Table.ColumnHeader textAlign="end">Gereserveerd</Table.ColumnHeader>
                         <Table.ColumnHeader textAlign="end">Beschikbaar</Table.ColumnHeader>
+                        {isAdmin && <Table.ColumnHeader textAlign="end">Acties</Table.ColumnHeader>}
                       </Table.Row>
                     </Table.Header>
                     <Table.Body>
@@ -335,6 +355,31 @@ export default function ProductDetailPage() {
                           <Table.Cell textAlign="end" fontWeight="semibold">
                             {row.available}
                           </Table.Cell>
+                          {isAdmin && (
+                            <Table.Cell>
+                              <Flex gap="2" justify="flex-end">
+                                <Button
+                                  size="xs"
+                                  variant="outline"
+                                  aria-label={`Verplaatsen uit ${row.location_code}`}
+                                  disabled={row.available === 0}
+                                  onClick={() => openStockAction({ type: 'transfer', row })}
+                                >
+                                  Verplaatsen
+                                </Button>
+                                <Button
+                                  size="xs"
+                                  variant="outline"
+                                  colorPalette="red"
+                                  aria-label={`Afboeken uit ${row.location_code}`}
+                                  disabled={row.available === 0}
+                                  onClick={() => openStockAction({ type: 'write-off', row })}
+                                >
+                                  Afboeken
+                                </Button>
+                              </Flex>
+                            </Table.Cell>
+                          )}
                         </Table.Row>
                       ))}
                     </Table.Body>
@@ -343,6 +388,15 @@ export default function ProductDetailPage() {
               )}
             </Card.Body>
           </Card.Root>
+
+          {isAdmin && stockAction && (
+            <StockActionDialog
+              product={product}
+              action={stockAction}
+              onDone={handleStockDone}
+              onClose={() => setStockAction(null)}
+            />
+          )}
         </>
       )}
     </Stack>
