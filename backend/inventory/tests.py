@@ -425,6 +425,54 @@ class StockMovementTests(TestCase):
         self.assert_nothing_changed()
 
 
+class ReceiveMovementModelTests(TestCase):
+    """De database bewaakt welke velden bij ontvangen horen (US-05)."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = get_user_model().objects.create_user(username='admin')
+        cls.product = Product.objects.create(
+            sku='HS-01', name='Headset', category=Product.Category.HEADSET, price='49.95',
+        )
+        cls.loc_a = Location.objects.create(code='A-01')
+        cls.loc_b = Location.objects.create(code='B-01')
+
+    def create_movement(self, **fields):
+        return StockMovement.objects.create(
+            product=self.product, quantity=5, performed_by=self.user, **fields,
+        )
+
+    def test_receive_has_only_a_target_location(self):
+        movement = self.create_movement(
+            type=StockMovement.Type.RECEIVE, to_location=self.loc_a, delivery_reference='PB-1001',
+        )
+
+        movement.refresh_from_db()
+        self.assertIsNone(movement.from_location)
+        self.assertEqual((movement.to_location, movement.delivery_reference), (self.loc_a, 'PB-1001'))
+
+    def test_invalid_field_combinations_are_rejected(self):
+        invalid = {
+            'ontvangen zonder doelvak': {'type': 'receive'},
+            'ontvangen met bronvak': {
+                'type': 'receive', 'from_location': self.loc_a, 'to_location': self.loc_b,
+            },
+            'afboeken zonder bronvak': {'type': 'write_off', 'reason': 'Beschadigd'},
+            'verplaatsen zonder bronvak': {'type': 'transfer', 'to_location': self.loc_b},
+            'afboeken met leverreferentie': {
+                'type': 'write_off', 'from_location': self.loc_a,
+                'reason': 'Beschadigd', 'delivery_reference': 'PB-1001',
+            },
+            'verplaatsen met leverreferentie': {
+                'type': 'transfer', 'from_location': self.loc_a,
+                'to_location': self.loc_b, 'delivery_reference': 'PB-1001',
+            },
+        }
+        for name, fields in invalid.items():
+            with self.subTest(name), self.assertRaises(IntegrityError), transaction.atomic():
+                self.create_movement(**fields)
+
+
 class TransferRaceTests(TransactionTestCase):
     """Twee admins verplaatsen tegelijk naar een vak waar het product nog niet ligt."""
 
