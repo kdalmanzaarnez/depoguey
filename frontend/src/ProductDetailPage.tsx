@@ -325,7 +325,14 @@ export default function ProductDetailPage() {
 
           <Card.Root>
             <Card.Header>
-              <Heading size="md">Voorraad per magazijnvak</Heading>
+              <Flex align="center" justify="space-between" gap="3" wrap="wrap">
+                <Heading size="md">Voorraad per magazijnvak</Heading>
+                {isAdmin && (
+                  <Button size="sm" onClick={() => openStockAction({ type: 'receive' })}>
+                    Voorraad ontvangen
+                  </Button>
+                )}
+              </Flex>
             </Card.Header>
             <Card.Body p="0">
               {product.stock.length === 0 ? (
