@@ -81,7 +81,13 @@ class StockActionSerializer(serializers.Serializer):
 
 
 class WriteOffSerializer(StockActionSerializer):
-    reason = serializers.CharField(max_length=200)
+    reason = serializers.CharField(
+        max_length=200,
+        error_messages={
+            'required': 'Een reden is verplicht bij afboeken.',
+            'blank': 'Een reden is verplicht bij afboeken.',
+        },
+    )
 
 
 class TransferSerializer(StockActionSerializer):

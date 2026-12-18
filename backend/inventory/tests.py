@@ -507,6 +507,15 @@ class StockActionApiTests(TestCase):
                 self.assertIn(field, response.json())
         self.assert_nothing_changed()
 
+    def test_missing_reason_has_clear_message(self):
+        self.login_with_role(ADMIN)
+        for extra in ({}, {'reason': '  '}):
+            with self.subTest(extra=extra):
+                self.assertEqual(
+                    self.post(self.write_off_url, **extra).json(),
+                    {'reason': ['Een reden is verplicht bij afboeken.']},
+                )
+
     def test_admin_can_list_locations_by_code(self):
         self.login_with_role(ADMIN)
         self.assertEqual(self.client.get(self.locations_url).json(), [
