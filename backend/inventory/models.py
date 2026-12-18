@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import models
 
@@ -64,3 +65,51 @@ class Stock(models.Model):
     @property
     def available(self):
         return self.on_hand - self.reserved
+
+
+class StockMovement(models.Model):
+    """Legt vast wie welke voorraad heeft afgeboekt of verplaatst, en waarom."""
+
+    class Type(models.TextChoices):
+        WRITE_OFF = 'write_off', 'Afboeken'
+        TRANSFER = 'transfer', 'Verplaatsen'
+
+    type = models.CharField(max_length=20, choices=Type.choices)
+    product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name='movements')
+    from_location = models.ForeignKey(Location, on_delete=models.PROTECT, related_name='movements_out')
+    # Leeg bij afboeken
+    to_location = models.ForeignKey(
+        Location,
+        on_delete=models.PROTECT,
+        related_name='movements_in',
+        null=True,
+        blank=True,
+    )
+    quantity = models.PositiveIntegerField()
+    # Verplicht bij afboeken
+    reason = models.CharField(max_length=200, blank=True)
+    performed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='stock_movements',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at', '-pk']
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(quantity__gt=0),
+                name='movement_quantity_gt_0',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(type='write_off', to_location__isnull=True) & ~models.Q(reason='')
+                )
+                | models.Q(type='transfer', to_location__isnull=False),
+                name='movement_fields_match_type',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.get_type_display()} {self.quantity} × {self.product.sku}'
