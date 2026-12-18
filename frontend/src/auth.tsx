@@ -16,6 +16,8 @@ type Auth = {
   loading: boolean
   login: (username: string, password: string) => Promise<void>
   logout: () => Promise<void>
+  /** Haalt de eigen gegevens opnieuw op, bijvoorbeeld na een rolwijziging. */
+  refresh: () => Promise<void>
 }
 
 const AuthContext = createContext<Auth | null>(null)
@@ -43,7 +45,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null)
   }
 
-  return <AuthContext value={{ user, loading, login, logout }}>{children}</AuthContext>
+  async function refresh() {
+    await api<User>('/auth/me/').then(setUser, () => setUser(null))
+  }
+
+  return <AuthContext value={{ user, loading, login, logout, refresh }}>{children}</AuthContext>
 }
 
 export function useAuth() {
