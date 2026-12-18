@@ -1,11 +1,13 @@
+from concurrent.futures import ThreadPoolExecutor
 from io import StringIO
+from threading import Barrier
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.core.management import call_command
-from django.db import DataError, IntegrityError, transaction
-from django.test import TestCase
+from django.db import DataError, IntegrityError, connection, transaction
+from django.test import TestCase, TransactionTestCase
 
 from accounts.roles import ADMIN, EMPLOYEE
 
@@ -421,6 +423,40 @@ class StockMovementTests(TestCase):
                 with self.assertRaises(ValueError):
                     StockService.transfer(self.product, self.loc_a, self.loc_b, quantity, self.user)
         self.assert_nothing_changed()
+
+
+class TransferRaceTests(TransactionTestCase):
+    """Twee admins verplaatsen tegelijk naar een vak waar het product nog niet ligt."""
+
+    def test_simultaneous_transfers_to_new_location_both_succeed(self):
+        user = get_user_model().objects.create_user(username='admin')
+        product = Product.objects.create(
+            sku='HS-01', name='Headset', category=Product.Category.HEADSET, price='49.95',
+        )
+        source = Location.objects.create(code='A-01')
+        stock = Stock.objects.create(product=product, location=source, on_hand=60)
+
+        # Meerdere rondes, want de botsing hangt af van de timing.
+        for number in range(10):
+            target = Location.objects.create(code=f'B-{number:02d}')
+            barrier = Barrier(2)
+
+            def transfer():
+                try:
+                    barrier.wait(timeout=10)
+                    StockService.transfer(product, source, target, 3, user)
+                finally:
+                    connection.close()
+
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                futures = [executor.submit(transfer) for _ in range(2)]
+            for future in futures:
+                future.result()
+
+            self.assertEqual(Stock.objects.get(product=product, location=target).on_hand, 6)
+
+        stock.refresh_from_db()
+        self.assertEqual(stock.on_hand, 0)
 
 
 class StockActionApiTests(TestCase):

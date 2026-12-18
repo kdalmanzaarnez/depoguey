@@ -111,6 +111,7 @@ class StockService:
         if not reason:
             raise StockError('Een reden is verplicht bij afboeken.')
 
+        StockService._lock_locations(location)
         stock = Stock.objects.select_for_update().filter(product=product, location=location).first()
         StockService._check_available(stock, product, location, quantity)
 
@@ -135,6 +136,7 @@ class StockService:
         if from_location == to_location:
             raise StockError('Kies een ander vak om naartoe te verplaatsen.')
 
+        StockService._lock_locations(from_location, to_location)
         # Het doelvak heeft misschien nog geen rij voor dit product.
         Stock.objects.get_or_create(product=product, location=to_location)
         # Vergrendel beide rijen op primaire sleutel, net als bij reserveren.
@@ -160,6 +162,15 @@ class StockService:
             quantity=quantity,
             reason=reason.strip(),
             performed_by=user,
+        )
+
+    @staticmethod
+    def _lock_locations(*locations: Location) -> None:
+        """Vergrendelt eerst de vakken, zodat twee admins niet tegelijk dezelfde voorraadrij aanmaken."""
+        list(
+            Location.objects.select_for_update()
+            .filter(pk__in=[location.pk for location in locations])
+            .order_by('pk')
         )
 
     @staticmethod
