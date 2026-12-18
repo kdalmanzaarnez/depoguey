@@ -121,7 +121,7 @@ De applicatie is daarna bereikbaar op http://localhost:5173. De Vite-devserver s
 Backend-tests draaien (vanuit de root van de repo):
 
 ```bash
-backend/.venv/bin/python backend/manage.py test accounts inventory
+backend/.venv/bin/python backend/manage.py test accounts customers inventory orders
 ```
 
 Django maakt hiervoor een aparte database `test_pixeldepot_wms`. Het script in `docker/mysql-init/` geeft de databasegebruiker daar rechten op, maar alleen bij een nieuwe, lege database. Bestond je database al voordat dit script er was, draai het dan één keer handmatig:
