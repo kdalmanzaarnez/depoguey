@@ -22,7 +22,7 @@ function Backdrop() {
   return (
     <Box position="fixed" inset="0" zIndex="0" pointerEvents="none" overflow="hidden" aria-hidden>
       <Box position="absolute" top="-12rem" left="10rem" boxSize="34rem" rounded="full" bg="brand.200" opacity="0.4" filter="blur(90px)" animation="drift 22s ease-in-out infinite" />
-      <Box position="absolute" bottom="-14rem" right="-10rem" boxSize="36rem" rounded="full" bg="coral.100" opacity="0.7" filter="blur(100px)" animation="drift 28s ease-in-out infinite reverse" />
+      <Box position="absolute" bottom="-14rem" right="-10rem" boxSize="36rem" rounded="full" bg="accent.100" opacity="0.7" filter="blur(100px)" animation="drift 28s ease-in-out infinite reverse" />
     </Box>
   )
 }
@@ -101,7 +101,7 @@ function Sidebar({ pages, collapsed, onToggle }: { pages: Page[]; collapsed: boo
       gradientFrom="brand.800"
       gradientTo="brand.950"
       color="white"
-      boxShadow="0 20px 40px -20px rgba(6, 38, 36, 0.6)"
+      boxShadow="0 20px 40px -20px rgba(3, 35, 26, 0.6)"
       overflow="hidden"
       animation={`slide-from-left 500ms ${EASE} both, fade-in 500ms both`}
     >
@@ -189,7 +189,7 @@ function Sidebar({ pages, collapsed, onToggle }: { pages: Page[]; collapsed: boo
         rounded="2xl"
         bg="whiteAlpha.100"
       >
-        <Flex align="center" justify="center" boxSize="9" rounded="full" bg="coral.fg" color="white" fontSize="sm" fontWeight="bold" flexShrink={0} title={collapsed ? `${user?.username} · ${roleLabel}` : undefined}>
+        <Flex align="center" justify="center" boxSize="9" rounded="full" bg="accent.fg" color="white" fontSize="sm" fontWeight="bold" flexShrink={0} title={collapsed ? `${user?.username} · ${roleLabel}` : undefined}>
           {initials}
         </Flex>
         {!collapsed && (
@@ -265,7 +265,7 @@ function MobileNav({ pages }: { pages: Page[] }) {
           </NavLink>
           <Menu.Root positioning={{ placement: 'bottom-end' }}>
             <Menu.Trigger asChild>
-              <Flex as="button" aria-label="Accountmenu" ms="auto" align="center" justify="center" boxSize="10" rounded="full" bg="coral.fg" color="white" fontWeight="bold" fontSize="sm" cursor="pointer">
+              <Flex as="button" aria-label="Accountmenu" ms="auto" align="center" justify="center" boxSize="10" rounded="full" bg="accent.fg" color="white" fontWeight="bold" fontSize="sm" cursor="pointer">
                 {(user?.username ?? '?').slice(0, 2).toUpperCase()}
               </Flex>
             </Menu.Trigger>

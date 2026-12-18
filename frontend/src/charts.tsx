@@ -1,6 +1,6 @@
 import { Box, Flex, Stack, Text } from '@chakra-ui/react'
 
-// Eenvoudige grafieken zonder extra bibliotheek. Eén reeks in de merkkleur (brand.500 #00897b, gevalideerd op wit),
+// Eenvoudige grafieken zonder extra bibliotheek. Eén reeks in de merkkleur (brand.500, contrast staat in theme.ts),
 // recessieve rasterlijnen en een tooltip per staaf; de waarde staat ook in de aria-label.
 
 // Hele getallen op de as: de bovengrens is een veelvoud van 4, zodat elke rasterlijn een heel getal is.
