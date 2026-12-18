@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import Product, Stock
+from .models import Location, Product, Stock, StockMovement
 
 
 class ProductFilterSerializer(serializers.Serializer):
@@ -64,3 +64,44 @@ class ProductWriteSerializer(serializers.ModelSerializer):
         if not name:
             raise serializers.ValidationError('Naam mag niet leeg zijn.')
         return name
+
+
+class LocationSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Location
+        fields = ['code', 'description']
+
+
+class StockActionSerializer(serializers.Serializer):
+    """Gedeelde invoer voor afboeken en verplaatsen; vakken gaan op vakcode."""
+
+    product = serializers.PrimaryKeyRelatedField(queryset=Product.objects.all())
+    from_location = serializers.SlugRelatedField(slug_field='code', queryset=Location.objects.all())
+    quantity = serializers.IntegerField(min_value=1)
+
+
+class WriteOffSerializer(StockActionSerializer):
+    reason = serializers.CharField(max_length=200)
+
+
+class TransferSerializer(StockActionSerializer):
+    to_location = serializers.SlugRelatedField(slug_field='code', queryset=Location.objects.all())
+    reason = serializers.CharField(max_length=200, required=False, allow_blank=True, default='')
+
+    def validate(self, data):
+        if data['from_location'] == data['to_location']:
+            raise serializers.ValidationError({'to_location': 'Kies een ander vak om naartoe te verplaatsen.'})
+        return data
+
+
+class StockMovementSerializer(serializers.ModelSerializer):
+    from_location = serializers.SlugRelatedField(slug_field='code', read_only=True)
+    to_location = serializers.SlugRelatedField(slug_field='code', read_only=True)
+    performed_by = serializers.CharField(source='performed_by.username', read_only=True)
+
+    class Meta:
+        model = StockMovement
+        fields = [
+            'id', 'type', 'product', 'from_location', 'to_location',
+            'quantity', 'reason', 'performed_by', 'created_at',
+        ]
