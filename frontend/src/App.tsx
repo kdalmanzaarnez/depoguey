@@ -4,7 +4,6 @@ import { Center, Heading, Spinner, Stack, Text } from '@chakra-ui/react'
 import { useAuth, type Role } from './auth'
 import Layout from './Layout'
 import LoginPage from './LoginPage'
-import { PAGES } from './pages'
 import ProductDetailPage from './ProductDetailPage'
 import ProductsPage from './ProductsPage'
 import CustomersPage from './CustomersPage'
@@ -14,6 +13,7 @@ import OrderFormPage from './OrderFormPage'
 import OrderDetailPage from './OrderDetailPage'
 import DashboardPage from './DashboardPage'
 import ReportsPage from './ReportsPage'
+import SettingsPage from './SettingsPage'
 
 function RequireRole({ roles, children }: { roles: Role[]; children: ReactNode }) {
   const { user, loading } = useAuth()
@@ -52,18 +52,6 @@ export default function App() {
             </RequireRole>
           }
         >
-          {PAGES.filter((page) => !['/', '/products', '/customers', '/orders', '/reports'].includes(page.path)).map((page) => (
-            <Route
-              key={page.path}
-              path={page.path}
-              element={
-                <RequireRole roles={page.roles}>
-                  {/* shortcut: placeholder per pagina, de echte schermen komen met hun eigen story */}
-                  <Message title={page.label} text="Dit scherm wordt nog gebouwd." />
-                </RequireRole>
-              }
-            />
-          ))}
           <Route
             path="/"
             element={
@@ -133,6 +121,14 @@ export default function App() {
             element={
               <RequireRole roles={['admin']}>
                 <ReportsPage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="/settings"
+            element={
+              <RequireRole roles={['admin']}>
+                <SettingsPage />
               </RequireRole>
             }
           />
