@@ -104,6 +104,30 @@ class StockService:
 
     @staticmethod
     @transaction.atomic
+    def receive(
+        product: Product, location: Location, quantity: int, user, delivery_reference: str = '',
+    ) -> StockMovement:
+        """Boekt ontvangen voorraad bij op één vak; gereserveerd blijft gelijk."""
+        _validate_positive_quantity(quantity)
+
+        StockService._lock_locations(location)
+        # Het vak heeft misschien nog geen rij voor dit product.
+        Stock.objects.get_or_create(product=product, location=location)
+        stock = Stock.objects.select_for_update().get(product=product, location=location)
+
+        stock.on_hand += quantity
+        stock.save(update_fields=['on_hand'])
+        return StockMovement.objects.create(
+            type=StockMovement.Type.RECEIVE,
+            product=product,
+            to_location=location,
+            quantity=quantity,
+            delivery_reference=delivery_reference.strip(),
+            performed_by=user,
+        )
+
+    @staticmethod
+    @transaction.atomic
     def write_off(product: Product, location: Location, quantity: int, reason: str, user) -> StockMovement:
         """Boekt beschikbare voorraad af uit één vak; een reden is verplicht."""
         _validate_positive_quantity(quantity)

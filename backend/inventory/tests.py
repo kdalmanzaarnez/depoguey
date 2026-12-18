@@ -425,6 +425,183 @@ class StockMovementTests(TestCase):
         self.assert_nothing_changed()
 
 
+class ReceiveMovementModelTests(TestCase):
+    """De database bewaakt welke velden bij ontvangen horen (US-05)."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = get_user_model().objects.create_user(username='admin')
+        cls.product = Product.objects.create(
+            sku='HS-01', name='Headset', category=Product.Category.HEADSET, price='49.95',
+        )
+        cls.loc_a = Location.objects.create(code='A-01')
+        cls.loc_b = Location.objects.create(code='B-01')
+
+    def create_movement(self, **fields):
+        return StockMovement.objects.create(
+            product=self.product, quantity=5, performed_by=self.user, **fields,
+        )
+
+    def test_receive_has_only_a_target_location(self):
+        movement = self.create_movement(
+            type=StockMovement.Type.RECEIVE, to_location=self.loc_a, delivery_reference='PB-1001',
+        )
+
+        movement.refresh_from_db()
+        self.assertIsNone(movement.from_location)
+        self.assertEqual((movement.to_location, movement.delivery_reference), (self.loc_a, 'PB-1001'))
+
+    def test_invalid_field_combinations_are_rejected(self):
+        invalid = {
+            'ontvangen zonder doelvak': {'type': 'receive'},
+            'ontvangen met bronvak': {
+                'type': 'receive', 'from_location': self.loc_a, 'to_location': self.loc_b,
+            },
+            'afboeken zonder bronvak': {'type': 'write_off', 'reason': 'Beschadigd'},
+            'verplaatsen zonder bronvak': {'type': 'transfer', 'to_location': self.loc_b},
+            'afboeken met leverreferentie': {
+                'type': 'write_off', 'from_location': self.loc_a,
+                'reason': 'Beschadigd', 'delivery_reference': 'PB-1001',
+            },
+            'verplaatsen met leverreferentie': {
+                'type': 'transfer', 'from_location': self.loc_a,
+                'to_location': self.loc_b, 'delivery_reference': 'PB-1001',
+            },
+        }
+        for name, fields in invalid.items():
+            with self.subTest(name), self.assertRaises(IntegrityError), transaction.atomic():
+                self.create_movement(**fields)
+
+
+class ReceiveStockTests(TestCase):
+    """Voorraad ontvangen via de service en de API (US-05)."""
+
+    url = '/api/stock/receive/'
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.product = Product.objects.create(
+            sku='HS-01', name='Headset', category=Product.Category.HEADSET, price='49.95',
+        )
+        cls.loc_a = Location.objects.create(code='A-01')
+        cls.loc_b = Location.objects.create(code='B-01')
+        cls.stock = Stock.objects.create(product=cls.product, location=cls.loc_a, on_hand=10, reserved=4)
+
+    def login_with_role(self, role):
+        user = get_user_model().objects.create_user(username=f'user-{role}')
+        user.groups.add(Group.objects.get(name=role))
+        self.client.force_login(user)
+        return user
+
+    def post(self, **overrides):
+        data = {'product': self.product.pk, 'to_location': 'A-01', 'quantity': 5, **overrides}
+        return self.client.post(self.url, data=data, content_type='application/json')
+
+    def assert_nothing_changed(self):
+        self.stock.refresh_from_db()
+        self.assertEqual((self.stock.on_hand, self.stock.reserved), (10, 4))
+        self.assertEqual(Stock.objects.count(), 1)
+        self.assertFalse(StockMovement.objects.exists())
+
+    def test_receive_adds_to_existing_stock_and_logs_movement(self):
+        user = self.login_with_role(ADMIN)
+        response = self.post(delivery_reference=' PB-1001 ')
+
+        self.assertEqual(response.status_code, 201)
+        data = response.json()
+        self.assertEqual((data['type'], data['quantity']), ('receive', 5))
+        self.assertEqual((data['from_location'], data['to_location']), (None, 'A-01'))
+        self.assertEqual((data['delivery_reference'], data['performed_by']), ('PB-1001', user.username))
+        self.stock.refresh_from_db()
+        self.assertEqual((self.stock.on_hand, self.stock.reserved), (15, 4))
+        self.assertEqual(StockMovement.objects.get().performed_by, user)
+
+    def test_receive_on_new_location_without_reference(self):
+        self.login_with_role(ADMIN)
+        self.assertEqual(self.post(to_location='B-01').status_code, 201)
+
+        stock = Stock.objects.get(product=self.product, location=self.loc_b)
+        self.assertEqual((stock.on_hand, stock.reserved), (5, 0))
+        self.assertEqual(StockMovement.objects.get().delivery_reference, '')
+
+    def test_new_product_can_be_reserved_after_receiving(self):
+        user = self.login_with_role(ADMIN)
+        product = Product.objects.create(
+            sku='MS-01', name='Muis', category=Product.Category.MOUSE, price='24.95',
+        )
+        with self.assertRaises(InsufficientStockError):
+            StockService.reserve_stock(product, 3)
+
+        StockService.receive(product, self.loc_a, 3, user)
+
+        self.assertEqual([item.quantity for item in StockService.reserve_stock(product, 3)], [3])
+
+    def test_invalid_input_returns_field_errors(self):
+        self.login_with_role(ADMIN)
+        cases = [
+            ({'quantity': 0}, 'quantity'),
+            ({'quantity': -1}, 'quantity'),
+            ({'quantity': 100_001}, 'quantity'),
+            ({'quantity': 'veel'}, 'quantity'),
+            ({'product': 0}, 'product'),
+            ({'to_location': 'Z-99'}, 'to_location'),
+            ({'to_location': ''}, 'to_location'),
+            ({'delivery_reference': 'x' * 101}, 'delivery_reference'),
+        ]
+        for extra, field in cases:
+            with self.subTest(extra=extra):
+                response = self.post(**extra)
+                self.assertEqual(response.status_code, 400)
+                self.assertIn(field, response.json())
+        self.assert_nothing_changed()
+
+    def test_service_rejects_invalid_quantity(self):
+        user = get_user_model().objects.create_user(username='admin')
+        for quantity in (0, -1):
+            with self.subTest(quantity=quantity), self.assertRaises(ValueError):
+                StockService.receive(self.product, self.loc_a, quantity, user)
+        self.assert_nothing_changed()
+
+    def test_employee_and_anonymous_are_denied(self):
+        for role in (None, EMPLOYEE):
+            if role is not None:
+                self.login_with_role(role)
+            with self.subTest(role=role):
+                self.assertEqual(self.post().status_code, 403)
+        self.assert_nothing_changed()
+
+
+class ReceiveRaceTests(TransactionTestCase):
+    """Twee admins ontvangen tegelijk op een vak waar het product nog niet ligt."""
+
+    def test_simultaneous_receipts_on_new_location_both_count(self):
+        user = get_user_model().objects.create_user(username='admin')
+        product = Product.objects.create(
+            sku='HS-01', name='Headset', category=Product.Category.HEADSET, price='49.95',
+        )
+
+        # Meerdere rondes, want de botsing hangt af van de timing.
+        for number in range(10):
+            target = Location.objects.create(code=f'B-{number:02d}')
+            barrier = Barrier(2)
+
+            def receive():
+                try:
+                    barrier.wait(timeout=10)
+                    StockService.receive(product, target, 3, user)
+                finally:
+                    connection.close()
+
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                futures = [executor.submit(receive) for _ in range(2)]
+            for future in futures:
+                future.result()
+
+            self.assertEqual(Stock.objects.get(product=product, location=target).on_hand, 6)
+
+        self.assertEqual(StockMovement.objects.count(), 20)
+
+
 class TransferRaceTests(TransactionTestCase):
     """Twee admins verplaatsen tegelijk naar een vak waar het product nog niet ligt."""
 

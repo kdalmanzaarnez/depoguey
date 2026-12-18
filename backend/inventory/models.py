@@ -68,15 +68,23 @@ class Stock(models.Model):
 
 
 class StockMovement(models.Model):
-    """Legt vast wie welke voorraad heeft afgeboekt of verplaatst, en waarom."""
+    """Legt vast wie welke voorraad heeft ontvangen, afgeboekt of verplaatst, en waarom."""
 
     class Type(models.TextChoices):
+        RECEIVE = 'receive', 'Ontvangen'
         WRITE_OFF = 'write_off', 'Afboeken'
         TRANSFER = 'transfer', 'Verplaatsen'
 
     type = models.CharField(max_length=20, choices=Type.choices)
     product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name='movements')
-    from_location = models.ForeignKey(Location, on_delete=models.PROTECT, related_name='movements_out')
+    # Leeg bij ontvangen
+    from_location = models.ForeignKey(
+        Location,
+        on_delete=models.PROTECT,
+        related_name='movements_out',
+        null=True,
+        blank=True,
+    )
     # Leeg bij afboeken
     to_location = models.ForeignKey(
         Location,
@@ -88,6 +96,8 @@ class StockMovement(models.Model):
     quantity = models.PositiveIntegerField()
     # Verplicht bij afboeken
     reason = models.CharField(max_length=200, blank=True)
+    # Alleen bij ontvangen, bijvoorbeeld het nummer van de pakbon
+    delivery_reference = models.CharField(max_length=100, blank=True)
     performed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
@@ -103,10 +113,22 @@ class StockMovement(models.Model):
                 name='movement_quantity_gt_0',
             ),
             models.CheckConstraint(
-                condition=(
-                    models.Q(type='write_off', to_location__isnull=True) & ~models.Q(reason='')
+                condition=models.Q(type='receive', from_location__isnull=True, to_location__isnull=False)
+                | (
+                    models.Q(
+                        type='write_off',
+                        from_location__isnull=False,
+                        to_location__isnull=True,
+                        delivery_reference='',
+                    )
+                    & ~models.Q(reason='')
                 )
-                | models.Q(type='transfer', to_location__isnull=False),
+                | models.Q(
+                    type='transfer',
+                    from_location__isnull=False,
+                    to_location__isnull=False,
+                    delivery_reference='',
+                ),
                 name='movement_fields_match_type',
             ),
         ]

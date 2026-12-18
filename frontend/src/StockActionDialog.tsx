@@ -3,11 +3,21 @@ import { Alert, Button, Dialog, Field, Input, NativeSelect, Portal, Stack, Text 
 import { ApiError, api } from './api'
 import type { ProductDetail, StockRow } from './products'
 
-export type StockAction = { type: 'write-off' | 'transfer'; row: StockRow }
+// Ontvangen begint niet bij een vak; afboeken en verplaatsen wel.
+export type StockAction = { type: 'receive' } | { type: 'write-off' | 'transfer'; row: StockRow }
 
 type Location = { code: string; description: string }
 
-// US-05: een admin boekt beschikbare voorraad af of verplaatst die naar een ander vak.
+const LABELS = {
+  receive: { title: 'Voorraad ontvangen', submit: 'Ontvangen' },
+  transfer: { title: 'Voorraad verplaatsen', submit: 'Verplaatsen' },
+  'write-off': { title: 'Voorraad afboeken', submit: 'Afboeken' },
+}
+
+// Zelfde bovengrens als de API.
+const MAX_RECEIVE = 100_000
+
+// US-05: een admin ontvangt voorraad, boekt beschikbare voorraad af of verplaatst die naar een ander vak.
 export default function StockActionDialog({
   product,
   action,
@@ -19,10 +29,14 @@ export default function StockActionDialog({
   onDone: (message: string) => void
   onClose: () => void
 }) {
-  const { type, row } = action
+  const { type } = action
+  const row = action.type === 'receive' ? null : action.row
+  const isReceive = type === 'receive'
   const isTransfer = type === 'transfer'
+  const needsTarget = isReceive || isTransfer
   const [quantity, setQuantity] = useState('1')
   const [reason, setReason] = useState('')
+  const [deliveryReference, setDeliveryReference] = useState('')
   const [target, setTarget] = useState('')
   const [locations, setLocations] = useState<Location[]>([])
   const [error, setError] = useState('')
@@ -30,14 +44,14 @@ export default function StockActionDialog({
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
-    if (!isTransfer) return
+    if (!needsTarget) return
     const controller = new AbortController()
     api<Location[]>('/locations/', { signal: controller.signal }).then(setLocations, (err: unknown) => {
       if (controller.signal.aborted) return
       setError(err instanceof Error ? err.message : 'Kon vakken niet laden.')
     })
     return () => controller.abort()
-  }, [isTransfer])
+  }, [needsTarget])
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
@@ -49,18 +63,17 @@ export default function StockActionDialog({
         method: 'POST',
         body: {
           product: product.id,
-          from_location: row.location_code,
           quantity: Number(quantity),
-          reason: reason.trim(),
-          ...(isTransfer && { to_location: target }),
+          ...(row
+            ? { from_location: row.location_code, reason: reason.trim() }
+            : { delivery_reference: deliveryReference.trim() }),
+          ...(needsTarget && { to_location: target }),
         },
       })
       const amount = `${Number(quantity)} ${Number(quantity) === 1 ? 'stuk' : 'stuks'}`
-      onDone(
-        isTransfer
-          ? `${amount} verplaatst van ${row.location_code} naar ${target}.`
-          : `${amount} afgeboekt van ${row.location_code}.`,
-      )
+      if (!row) onDone(`${amount} ontvangen op ${target}.`)
+      else if (isTransfer) onDone(`${amount} verplaatst van ${row.location_code} naar ${target}.`)
+      else onDone(`${amount} afgeboekt van ${row.location_code}.`)
     } catch (err: unknown) {
       if (err instanceof ApiError) setFieldErrors(err.fieldErrors)
       setError(err instanceof Error ? err.message : 'Opslaan mislukt.')
@@ -81,14 +94,15 @@ export default function StockActionDialog({
           <Dialog.Content as="form" onSubmit={handleSubmit} rounded="3xl" p="2">
             <Dialog.Header>
               <Dialog.Title fontFamily="heading" fontSize="2xl" fontWeight="semibold">
-                {isTransfer ? 'Voorraad verplaatsen' : 'Voorraad afboeken'}
+                {LABELS[type].title}
               </Dialog.Title>
             </Dialog.Header>
             <Dialog.Body>
               <Stack gap="4">
                 <Text color="fg.muted">
-                  {product.name} in vak {row.location_code}: {row.available} beschikbaar. Gereserveerde
-                  artikelen blijven liggen.
+                  {row
+                    ? `${product.name} in vak ${row.location_code}: ${row.available} beschikbaar. Gereserveerde artikelen blijven liggen.`
+                    : `Boek geleverde stuks van ${product.name} bij op een vak.`}
                 </Text>
                 {error && (
                   <Alert.Root status="error" rounded="xl">
@@ -102,19 +116,19 @@ export default function StockActionDialog({
                     type="number"
                     step="1"
                     min="1"
-                    max={row.available}
+                    max={row ? row.available : MAX_RECEIVE}
                     value={quantity}
                     onChange={(e) => setQuantity(e.target.value)}
                   />
                 </Field.Root>
-                {isTransfer && (
+                {needsTarget && (
                   <Field.Root required invalid={Boolean(fieldErrors.to_location)}>
-                    <Field.Label>Naar vak</Field.Label>
+                    <Field.Label>{isReceive ? 'Vak' : 'Naar vak'}</Field.Label>
                     <NativeSelect.Root>
                       <NativeSelect.Field value={target} onChange={(e) => setTarget(e.target.value)}>
                         <option value="">Kies een vak</option>
                         {locations
-                          .filter((location) => location.code !== row.location_code)
+                          .filter((location) => location.code !== row?.location_code)
                           .map(({ code, description }) => (
                             <option key={code} value={code}>
                               {description ? `${code} · ${description}` : code}
@@ -125,23 +139,35 @@ export default function StockActionDialog({
                     </NativeSelect.Root>
                   </Field.Root>
                 )}
-                <Field.Root required={!isTransfer} invalid={Boolean(fieldErrors.reason)}>
-                  <Field.Label>{isTransfer ? 'Reden (optioneel)' : 'Reden'}</Field.Label>
-                  <Input
-                    maxLength={200}
-                    placeholder={isTransfer ? undefined : 'Bijv. beschadigd'}
-                    value={reason}
-                    onChange={(e) => setReason(e.target.value)}
-                  />
-                </Field.Root>
+                {isReceive ? (
+                  <Field.Root invalid={Boolean(fieldErrors.delivery_reference)}>
+                    <Field.Label>Leverreferentie (optioneel)</Field.Label>
+                    <Input
+                      maxLength={100}
+                      placeholder="Bijv. nummer van de pakbon"
+                      value={deliveryReference}
+                      onChange={(e) => setDeliveryReference(e.target.value)}
+                    />
+                  </Field.Root>
+                ) : (
+                  <Field.Root required={!isTransfer} invalid={Boolean(fieldErrors.reason)}>
+                    <Field.Label>{isTransfer ? 'Reden (optioneel)' : 'Reden'}</Field.Label>
+                    <Input
+                      maxLength={200}
+                      placeholder={isTransfer ? undefined : 'Bijv. beschadigd'}
+                      value={reason}
+                      onChange={(e) => setReason(e.target.value)}
+                    />
+                  </Field.Root>
+                )}
               </Stack>
             </Dialog.Body>
             <Dialog.Footer>
               <Button variant="ghost" disabled={busy} onClick={onClose}>
                 Terug
               </Button>
-              <Button type="submit" colorPalette={isTransfer ? 'brand' : 'red'} loading={busy}>
-                {isTransfer ? 'Verplaatsen' : 'Afboeken'}
+              <Button type="submit" colorPalette={type === 'write-off' ? 'red' : 'brand'} loading={busy}>
+                {LABELS[type].submit}
               </Button>
             </Dialog.Footer>
           </Dialog.Content>

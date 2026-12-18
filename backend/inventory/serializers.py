@@ -72,6 +72,16 @@ class LocationSerializer(serializers.ModelSerializer):
         fields = ['code', 'description']
 
 
+class ReceiveSerializer(serializers.Serializer):
+    """Invoer voor ontvangen; het vak gaat op vakcode."""
+
+    product = serializers.PrimaryKeyRelatedField(queryset=Product.objects.all())
+    to_location = serializers.SlugRelatedField(slug_field='code', queryset=Location.objects.all())
+    # De bovengrens vangt typefouten op, zoals een gescande barcode in het aantalveld.
+    quantity = serializers.IntegerField(min_value=1, max_value=100_000)
+    delivery_reference = serializers.CharField(max_length=100, required=False, allow_blank=True, default='')
+
+
 class StockActionSerializer(serializers.Serializer):
     """Gedeelde invoer voor afboeken en verplaatsen; vakken gaan op vakcode."""
 
@@ -109,5 +119,5 @@ class StockMovementSerializer(serializers.ModelSerializer):
         model = StockMovement
         fields = [
             'id', 'type', 'product', 'from_location', 'to_location',
-            'quantity', 'reason', 'performed_by', 'created_at',
+            'quantity', 'reason', 'delivery_reference', 'performed_by', 'created_at',
         ]

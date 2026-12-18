@@ -14,6 +14,7 @@ from .serializers import (
     ProductFilterSerializer,
     ProductListSerializer,
     ProductWriteSerializer,
+    ReceiveSerializer,
     StockMovementSerializer,
     TransferSerializer,
     WriteOffSerializer,
@@ -106,6 +107,15 @@ class StockActionView(GenericAPIView):
         except StockError as error:
             return Response({'detail': str(error)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(StockMovementSerializer(movement).data, status=status.HTTP_201_CREATED)
+
+
+class ReceiveView(StockActionView):
+    serializer_class = ReceiveSerializer
+
+    def perform_action(self, data, user):
+        return StockService.receive(
+            data['product'], data['to_location'], data['quantity'], user, data['delivery_reference'],
+        )
 
 
 class WriteOffView(StockActionView):

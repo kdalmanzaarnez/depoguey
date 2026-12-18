@@ -10,12 +10,13 @@ Warehouse Management System voor PixelDepot, een fictieve verkoper van gamingacc
 | --- | --- |
 | Backend | Python 3.13, Django 5.2, Django REST Framework |
 | Database | MySQL 8.4 via Docker |
-| Frontend | React + TypeScript + Vite, Chakra UI (volgt) |
+| Frontend | React + TypeScript + Vite, React Router, Chakra UI |
 
 ## Vereisten
 
 - Docker Desktop
 - Python 3.13
+- Node.js 24 LTS (met `npm`)
 - Op macOS: Homebrew met `mysql-client` (voor `mysqlclient`)
 
 ## Opstarten
@@ -28,7 +29,7 @@ Alle commando's vanuit de root van de repo.
 cp .env.example .env
 ```
 
-Vul in `.env` eigen waarden in voor `DB_PASSWORD`, `DB_ROOT_PASSWORD` en `DJANGO_SECRET_KEY`. `.env` gaat niet mee naar GitHub.
+Vul in `.env` eigen waarden in voor `DB_PASSWORD`, `DB_ROOT_PASSWORD`, `DJANGO_SECRET_KEY` en `DEMO_PASSWORD`. `.env` gaat niet mee naar GitHub.
 
 Een secret key maken (na stap 3):
 
@@ -72,7 +73,7 @@ Op Windows gebruik je `backend\.venv\Scripts\` in plaats van `backend/.venv/bin/
 backend\.venv\Scripts\pip install -r backend/requirements.txt
 ```
 
-### 4. Migraties en server
+### 4. Migraties en backend starten
 
 ```bash
 backend/.venv/bin/python backend/manage.py migrate
@@ -84,7 +85,7 @@ backend/.venv/bin/python backend/manage.py runserver
 
 De backend draait op http://127.0.0.1:8000.
 
-### 5. Demogebruikers
+### 5. Demodata en demogebruikers
 
 Zet `DEMO_PASSWORD` in `.env` en draai:
 
@@ -97,12 +98,30 @@ backend/.venv/bin/python backend/manage.py seed_demo
 | `medewerker` | Medewerker |
 | `admin` | Admin |
 
-Beide loggen in met het wachtwoord uit `DEMO_PASSWORD`. Het commando mag vaker gedraaid worden; het zet de demogebruikers terug naar hun beginstand.
+Beide loggen in met het wachtwoord uit `DEMO_PASSWORD`. Het commando maakt ook demoproducten en beginvoorraad aan en mag vaker gedraaid worden; het zet de demogebruikers terug naar hun beginstand.
 
-## Tests
+### 6. Frontend starten
+
+Open een tweede terminal in de root van de repo:
 
 ```bash
-backend/.venv/bin/python backend/manage.py test
+npm --prefix frontend install
+npm --prefix frontend run dev
+```
+
+De applicatie is daarna bereikbaar op http://localhost:5173. De Vite-devserver stuurt `/api`-verzoeken automatisch door naar Django op http://127.0.0.1:8000.
+
+### Dagelijks opstarten (als alles al geïnstalleerd is)
+
+- **Terminal 1:** `docker compose up -d && backend/.venv/bin/python backend/manage.py runserver`
+- **Terminal 2:** `npm --prefix frontend run dev`
+
+## Tests en controles
+
+Backend-tests draaien (vanuit de root van de repo):
+
+```bash
+backend/.venv/bin/python backend/manage.py test accounts inventory
 ```
 
 Django maakt hiervoor een aparte database `test_pixeldepot_wms`. Het script in `docker/mysql-init/` geeft de databasegebruiker daar rechten op, maar alleen bij een nieuwe, lege database. Bestond je database al voordat dit script er was, draai het dan één keer handmatig:
@@ -111,11 +130,18 @@ Django maakt hiervoor een aparte database `test_pixeldepot_wms`. Het script in `
 docker exec pixeldepot-db bash /docker-entrypoint-initdb.d/01-test-database.sh
 ```
 
+Frontend lint en build controleren:
+
+```bash
+npm --prefix frontend run lint
+npm --prefix frontend run build
+```
+
 ## Mappen
 
 | Map | Inhoud |
 | --- | --- |
-| `backend/` | Django-project (`config/`) |
+| `backend/` | Django-project (`config/`, `accounts/`, `inventory/`) |
 | `frontend/` | React-app |
 | `docs/` | Projectplan, design, diagrammen, Scrum-verslagen |
 | `docker/` | Init-scripts voor de MySQL-container |
